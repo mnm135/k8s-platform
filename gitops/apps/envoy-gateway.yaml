@@ -1,0 +1,36 @@
+# Envoy Gateway controller and the Gateway API CRDs (wave 1: CRDs must exist before
+# cert-manager starts its Gateway API integration and before any Gateway is created).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: envoy-gateway
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: platform
+  sources:
+    - repoURL: docker.io/envoyproxy
+      chart: gateway-helm
+      targetRevision: v1.10.0
+      helm:
+        releaseName: eg
+        valueFiles:
+          - $values/gitops/platform/envoy-gateway/values.yaml
+    - repoURL: https://github.com/mnm135/k8s-platform.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: envoy-gateway-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      # Gateway API CRDs are too large for client-side apply annotations.
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }

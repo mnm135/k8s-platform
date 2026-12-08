@@ -55,17 +55,26 @@ argocd: ## Install Argo CD once with Helm
 	fi
 
 .PHONY: bootstrap
-bootstrap: ## Apply the root app-of-apps and wait until Argo CD has synced it
+bootstrap: ## Apply the root app-of-apps and wait until every Application is Synced and Healthy
 	$(KUBECTL) apply -f gitops/bootstrap/root.yaml
-	$(KUBECTL) -n argocd wait application/root --for=jsonpath='{.status.sync.status}'=Synced --timeout=300s
-	$(KUBECTL) -n argocd wait application/argocd --for=jsonpath='{.status.health.status}'=Healthy --timeout=300s
-	$(KUBECTL) -n argocd wait application/argocd --for=jsonpath='{.status.sync.status}'=Synced --timeout=300s
+	@# Root health aggregates its child Applications, so it turns Healthy only after the last wave.
+	$(KUBECTL) -n argocd wait application/root --for=jsonpath='{.status.health.status}'=Healthy --timeout=600s
+	$(KUBECTL) -n argocd wait applications --all --for=jsonpath='{.status.sync.status}'=Synced --timeout=300s
+	$(KUBECTL) -n argocd wait applications --all --for=jsonpath='{.status.health.status}'=Healthy --timeout=300s
 	@$(KUBECTL) -n argocd get applications
+	@echo "Argo CD UI: https://argocd.platform.localhost (trust the CA with 'make ca-cert')"
 
 .PHONY: argocd-ui
-argocd-ui: ## Open the Argo CD UI on http://localhost:8080 (port-forward)
+argocd-ui: ## Fallback: port-forward the Argo CD UI to http://localhost:8080
 	@echo "Login: admin / password from 'make argocd-password'"
 	$(KUBECTL) -n argocd port-forward svc/argocd-server 8080:80
+
+.PHONY: ca-cert
+ca-cert: ## Export the local CA certificate to .local/ca.crt (to trust *.platform.localhost)
+	@mkdir -p .local
+	@$(KUBECTL) -n cert-manager get secret local-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > .local/ca.crt
+	@echo "Saved .local/ca.crt. Test: curl --cacert .local/ca.crt https://argocd.platform.localhost/healthz"
+	@echo "A new CA is generated on every 'make up', so a trusted copy must be replaced after a rebuild."
 
 .PHONY: argocd-password
 argocd-password: ## Print the initial Argo CD admin password
@@ -85,4 +94,5 @@ lint: ## Run pre-commit hooks and validate Kubernetes manifests
 	pre-commit run --all-files
 	kubeconform -strict -summary -kubernetes-version 1.35.0 \
 	  -schema-location default -schema-location '$(CRD_SCHEMAS)' \
-	  gitops/bootstrap gitops/apps
+	  -ignore-filename-pattern 'values\.yaml$$' \
+	  gitops

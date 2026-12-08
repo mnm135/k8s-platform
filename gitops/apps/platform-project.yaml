@@ -12,6 +12,8 @@ spec:
   sourceRepos:
     - https://github.com/mnm135/k8s-platform.git
     - https://argoproj.github.io/argo-helm
+    - https://charts.jetstack.io
+    - docker.io/envoyproxy
   destinations:
     - server: https://kubernetes.default.svc
       namespace: "*"

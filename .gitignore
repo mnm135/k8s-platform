@@ -26,3 +26,6 @@ charts/*/Chart.lock.bak
 # Temporary work to be ignored for now
 README.md
 docs/adr/
+
+# Local exports (CA certificate, kubeconfigs)
+.local/
