@@ -24,7 +24,7 @@ server:
 
 repoServer:
   resources:
-    requests: { cpu: 100m, memory: 300Mi }
+    requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }
 
 applicationSet:
