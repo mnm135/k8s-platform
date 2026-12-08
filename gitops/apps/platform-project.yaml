@@ -1,0 +1,20 @@
+# AppProject for platform components (Argo CD itself, gateway, cert-manager, ...).
+# Limits which repositories they can be deployed from.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  description: Cluster-wide platform components
+  sourceRepos:
+    - https://github.com/mnm135/k8s-platform.git
+    - https://argoproj.github.io/argo-helm
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: "*"
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"

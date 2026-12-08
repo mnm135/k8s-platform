@@ -5,11 +5,19 @@ SHELL := /bin/bash
 CLUSTER_NAME   := k8s-platform
 KIND_CONFIG    := infra/kind/cluster.yaml
 KUBE_CONTEXT   := kind-$(CLUSTER_NAME)
+KUBECTL        := kubectl --context $(KUBE_CONTEXT)
 REQUIRED_TOOLS := docker kind kubectl helm kubeconform pre-commit gitleaks
+
+ARGOCD_APP     := gitops/apps/argocd.yaml
+ARGOCD_VALUES  := gitops/platform/argocd/values.yaml
+ARGOCD_CHART_VERSION := $(shell awk '/chart: argo-cd/ {f=1} f && /targetRevision:/ {print $$2; exit}' $(ARGOCD_APP))
+ARGOCD_HELM_REPO     := https://argoproj.github.io/argo-helm
+
+CRD_SCHEMAS := https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
 
 .PHONY: help
 help: ## Show available targets
-	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z_-]+:.*##/ {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z_-]+:.*##/ {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 .PHONY: tools-check
 tools-check: ## Verify that required CLI tools are installed and Docker is running
@@ -22,7 +30,7 @@ tools-check: ## Verify that required CLI tools are installed and Docker is runni
 	@docker info >/dev/null 2>&1 || { echo "Docker daemon is not running."; exit 1; }
 
 .PHONY: up
-up: tools-check cluster ## Create the full local platform from scratch
+up: tools-check cluster argocd bootstrap ## Create the full local platform from scratch
 
 .PHONY: cluster
 cluster: ## Create the local kind cluster (idempotent)
@@ -35,6 +43,33 @@ cluster: ## Create the local kind cluster (idempotent)
 	kubectl wait --for=condition=Ready nodes --all --timeout=180s
 	@kubectl get nodes -o wide
 
+.PHONY: argocd
+argocd: ## Install Argo CD once with Helm
+	@if helm --kube-context $(KUBE_CONTEXT) status argocd -n argocd >/dev/null 2>&1; then \
+	  echo "Argo CD already installed, it is now managed from Git (skipping Helm)."; \
+	else \
+	  helm --kube-context $(KUBE_CONTEXT) install argocd argo-cd \
+	    --repo $(ARGOCD_HELM_REPO) --version $(ARGOCD_CHART_VERSION) \
+	    --namespace argocd --create-namespace \
+	    --values $(ARGOCD_VALUES) --wait --timeout 10m; \
+	fi
+
+.PHONY: bootstrap
+bootstrap: ## Apply the root app-of-apps and wait until Argo CD has synced it
+	$(KUBECTL) apply -f gitops/bootstrap/root.yaml
+	$(KUBECTL) -n argocd wait application/root --for=jsonpath='{.status.sync.status}'=Synced --timeout=300s
+	$(KUBECTL) -n argocd wait application/argocd --for=jsonpath='{.status.health.status}'=Healthy --timeout=300s
+	@$(KUBECTL) -n argocd get applications
+
+.PHONY: argocd-ui
+argocd-ui: ## Open the Argo CD UI on http://localhost:8080 (port-forward)
+	@echo "Login: admin / password from 'make argocd-password'"
+	$(KUBECTL) -n argocd port-forward svc/argocd-server 8080:80
+
+.PHONY: argocd-password
+argocd-password: ## Print the initial Argo CD admin password
+	@$(KUBECTL) -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
+
 .PHONY: destroy
 destroy: ## Delete the local kind cluster
 	kind delete cluster --name $(CLUSTER_NAME)
@@ -45,5 +80,8 @@ status: ## Show cluster nodes and pods in all namespaces
 	kubectl --context $(KUBE_CONTEXT) get pods -A
 
 .PHONY: lint
-lint: ## Run pre-commit hooks (gitleaks, YAML checks) on all files
+lint: ## Run pre-commit hooks and validate Kubernetes manifests
 	pre-commit run --all-files
+	kubeconform -strict -summary -kubernetes-version 1.35.0 \
+	  -schema-location default -schema-location '$(CRD_SCHEMAS)' \
+	  gitops/bootstrap gitops/apps
