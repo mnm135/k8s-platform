@@ -57,8 +57,9 @@ argocd: ## Install Argo CD once with Helm
 .PHONY: bootstrap
 bootstrap: ## Apply the root app-of-apps and wait until every Application is Synced and Healthy
 	$(KUBECTL) apply -f gitops/bootstrap/root.yaml
-	@# Root health aggregates its child Applications, so it turns Healthy only after the last wave.
-	$(KUBECTL) -n argocd wait application/root --for=jsonpath='{.status.health.status}'=Healthy --timeout=600s
+	@# The root sync operation finishes only after the last sync wave, so every child
+	@# Application exists before the next two waits list them with --all.
+	$(KUBECTL) -n argocd wait application/root --for=jsonpath='{.status.operationState.phase}'=Succeeded --timeout=600s
 	$(KUBECTL) -n argocd wait applications --all --for=jsonpath='{.status.sync.status}'=Synced --timeout=300s
 	$(KUBECTL) -n argocd wait applications --all --for=jsonpath='{.status.health.status}'=Healthy --timeout=300s
 	@$(KUBECTL) -n argocd get applications
