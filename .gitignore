@@ -1,0 +1,28 @@
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+.terraform.lock.hcl.bak
+
+# Secrets and local config
+.env
+.env.*
+*.pem
+*.key
+kubeconfig*
+*.decrypted.*
+
+# Helm
+charts/*/charts/
+charts/*/Chart.lock.bak
+
+# Temporary work to be ignored for now
+README.md
+docs/adr/
