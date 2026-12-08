@@ -59,6 +59,7 @@ bootstrap: ## Apply the root app-of-apps and wait until Argo CD has synced it
 	$(KUBECTL) apply -f gitops/bootstrap/root.yaml
 	$(KUBECTL) -n argocd wait application/root --for=jsonpath='{.status.sync.status}'=Synced --timeout=300s
 	$(KUBECTL) -n argocd wait application/argocd --for=jsonpath='{.status.health.status}'=Healthy --timeout=300s
+	$(KUBECTL) -n argocd wait application/argocd --for=jsonpath='{.status.sync.status}'=Synced --timeout=300s
 	@$(KUBECTL) -n argocd get applications
 
 .PHONY: argocd-ui
