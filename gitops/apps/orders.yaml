@@ -1,0 +1,28 @@
+# Orders application from the in-house chart (wave 6: needs CNPG, NATS and the Gateway).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: orders
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "6"
+spec:
+  project: apps
+  source:
+    repoURL: https://github.com/mnm135/k8s-platform.git
+    targetRevision: main
+    path: charts/orders
+    helm:
+      releaseName: orders
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: orders
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }

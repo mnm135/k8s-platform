@@ -1,0 +1,4 @@
+# Values for the CloudNativePG operator (chart from cloudnative-pg.github.io/charts).
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { memory: 256Mi }

@@ -1,0 +1,36 @@
+image:
+  repository: k8s-platform/orders
+  tag: ""
+  pullPolicy: IfNotPresent
+
+natsUrl: nats://nats.nats.svc:4222
+
+api:
+  replicas: 2
+  # Fraction of /orders requests answered with HTTP 500, for rollback demos.
+  failRate: "0"
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+worker:
+  replicas: 2
+  workDuration: 2s
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+postgres:
+  instances: 1
+  storageSize: 1Gi
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+
+route:
+  enabled: true
+  hostname: orders.platform.localhost
+  gateway:
+    name: platform
+    namespace: gateway
+    sectionName: https

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Orders</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 3rem auto; padding: 0 1rem; }
+    table { width: 100%; border-collapse: collapse; margin-top: 1.5rem; }
+    th, td { text-align: left; padding: .4rem; border-bottom: 1px solid #ddd; }
+    .pending { color: #b45309; } .done { color: #15803d; }
+  </style>
+</head>
+<body>
+  <h1>Orders</h1>
+  <form id="f">
+    <input id="item" placeholder="Item" required>
+    <button>Place order</button>
+  </form>
+  <table>
+    <thead><tr><th>#</th><th>Item</th><th>Status</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <script>
+    const rows = document.getElementById("rows");
+    async function load() {
+      const res = await fetch("/orders");
+      if (!res.ok) return;
+      rows.replaceChildren(...(await res.json()).map(o => {
+        const tr = document.createElement("tr");
+        for (const [v, cls] of [[o.id], [o.item], [o.status, o.status]]) {
+          const td = document.createElement("td");
+          td.textContent = v;
+          if (cls) td.className = cls;
+          tr.append(td);
+        }
+        return tr;
+      }));
+    }
+    document.getElementById("f").addEventListener("submit", async e => {
+      e.preventDefault();
+      const item = document.getElementById("item");
+      await fetch("/orders", { method: "POST", headers: { "Content-Type": "application/json" },
+                               body: JSON.stringify({ item: item.value }) });
+      item.value = "";
+      load();
+    });
+    load();
+    setInterval(load, 2000);
+  </script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+# Values for NATS (chart from nats-io.github.io/k8s/helm/charts).
+config:
+  jetstream:
+    enabled: true
+    fileStore:
+      pvc:
+        size: 1Gi
+  monitor:
+    enabled: true
+
+container:
+  merge:
+    resources:
+      requests: { cpu: 50m, memory: 64Mi }
+      limits: { memory: 256Mi }
+
+reloader:
+  merge:
+    resources:
+      requests: { cpu: 5m, memory: 16Mi }
+      limits: { memory: 64Mi }
+
+natsBox:
+  enabled: false

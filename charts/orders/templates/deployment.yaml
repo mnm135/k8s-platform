@@ -1,0 +1,70 @@
+{{- /* The same image runs as two Deployments that differ only in MODE and settings. */}}
+{{- range $component := list "api" "worker" }}
+{{- $cfg := index $.Values $component }}
+{{- $sel := dict "root" $ "component" $component }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $.Release.Name }}-{{ $component }}
+  labels:
+    {{- include "orders.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+spec:
+  replicas: {{ $cfg.replicas }}
+  selector:
+    matchLabels:
+      {{- include "orders.selector" $sel | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "orders.selector" $sel | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "orders.selector" $sel | nindent 14 }}
+      containers:
+        - name: orders
+          image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag | default $.Chart.AppVersion }}"
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          env:
+            - name: MODE
+              value: {{ $component }}
+            - name: NATS_URL
+              value: {{ $.Values.natsUrl }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "orders.dbName" $ }}-app
+                  key: uri
+            {{- if eq $component "api" }}
+            - name: FAIL_RATE
+              value: {{ $cfg.failRate | quote }}
+            {{- else }}
+            - name: WORK_DURATION
+              value: {{ $cfg.workDuration | quote }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+          resources:
+            {{- toYaml $cfg.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+{{- end }}

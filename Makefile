@@ -13,6 +13,9 @@ ARGOCD_VALUES  := gitops/platform/argocd/values.yaml
 ARGOCD_CHART_VERSION := $(shell awk '/chart: argo-cd/ {f=1} f && /targetRevision:/ {print $$2; exit}' $(ARGOCD_APP))
 ARGOCD_HELM_REPO     := https://argoproj.github.io/argo-helm
 
+ORDERS_CHART   := charts/orders
+ORDERS_IMAGE   := k8s-platform/orders:$(shell awk '/^appVersion:/ {gsub(/"/, "", $$2); print $$2}' $(ORDERS_CHART)/Chart.yaml)
+
 CRD_SCHEMAS := https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
 
 .PHONY: help
@@ -30,7 +33,7 @@ tools-check: ## Verify that required CLI tools are installed and Docker is runni
 	@docker info >/dev/null 2>&1 || { echo "Docker daemon is not running."; exit 1; }
 
 .PHONY: up
-up: tools-check cluster argocd bootstrap ## Create the full local platform from scratch
+up: tools-check cluster argocd image bootstrap ## Create the full local platform from scratch
 
 .PHONY: cluster
 cluster: ## Create the local kind cluster (idempotent)
@@ -54,6 +57,11 @@ argocd: ## Install Argo CD once with Helm
 	    --values $(ARGOCD_VALUES) --wait --timeout 10m; \
 	fi
 
+.PHONY: image
+image: ## Build the orders image (tag = chart appVersion) and load it into kind
+	docker build -t $(ORDERS_IMAGE) apps/orders
+	kind load docker-image $(ORDERS_IMAGE) --name $(CLUSTER_NAME)
+
 .PHONY: bootstrap
 bootstrap: ## Apply the root app-of-apps and wait until every Application is Synced and Healthy
 	$(KUBECTL) apply -f gitops/bootstrap/root.yaml
@@ -64,6 +72,7 @@ bootstrap: ## Apply the root app-of-apps and wait until every Application is Syn
 	$(KUBECTL) -n argocd wait applications --all --for=jsonpath='{.status.health.status}'=Healthy --timeout=300s
 	@$(KUBECTL) -n argocd get applications
 	@echo "Argo CD UI: https://argocd.platform.localhost (trust the CA with 'make ca-cert')"
+	@echo "Orders app: https://orders.platform.localhost"
 
 .PHONY: argocd-ui
 argocd-ui: ## Fallback: port-forward the Argo CD UI to http://localhost:8080
@@ -97,3 +106,6 @@ lint: ## Run pre-commit hooks and validate Kubernetes manifests
 	  -schema-location default -schema-location '$(CRD_SCHEMAS)' \
 	  -ignore-filename-pattern 'values\.yaml$$' \
 	  gitops
+	helm lint --strict $(ORDERS_CHART)
+	helm template orders $(ORDERS_CHART) --namespace orders | kubeconform -strict -summary \
+	  -kubernetes-version 1.35.0 -schema-location default -schema-location '$(CRD_SCHEMAS)'
