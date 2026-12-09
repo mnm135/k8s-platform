@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -145,12 +146,21 @@ func run(ctx context.Context) error {
 }
 
 func setup(ctx context.Context, db *pgxpool.Pool, js jetstream.JetStream) error {
-	if _, err := db.Exec(ctx, schema); err != nil {
+	// CREATE TABLE IF NOT EXISTS is not safe when several replicas run it at once, so the
+	// schema change runs in a transaction holding an advisory lock (released on commit).
+	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('orders-schema'))`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, schema)
+		return err
+	})
+	if err != nil {
 		return err
 	}
 	// WorkQueue retention: a message is removed once the worker acknowledges it,
 	// so the number of pending messages is the queue length (used by KEDA later).
-	_, err := js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
+	_, err = js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
 		Name: streamName, Subjects: []string{"orders.>"},
 		Retention: jetstream.WorkQueuePolicy, Storage: jetstream.FileStorage,
 	})
