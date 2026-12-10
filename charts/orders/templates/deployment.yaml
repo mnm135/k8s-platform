@@ -11,9 +11,8 @@ metadata:
     {{- include "orders.labels" $ | nindent 4 }}
     app.kubernetes.io/component: {{ $component }}
 spec:
-  {{- /* With an autoscaler the replica count is not set here, otherwise Argo CD self-heal
-         would keep resetting what KEDA decided. */}}
-  {{- if not (and (eq $component "worker") $cfg.autoscaling.enabled) }}
+  {{- /* With an autoscaler (HPA for the API, KEDA for the worker)  */}}
+  {{- if not $cfg.autoscaling.enabled }}
   replicas: {{ $cfg.replicas }}
   {{- end }}
   selector:

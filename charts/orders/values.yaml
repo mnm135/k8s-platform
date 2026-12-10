@@ -6,7 +6,13 @@ image:
 natsUrl: nats://nats.nats.svc:4222
 
 api:
+  # Used only when autoscaling is disabled.
   replicas: 2
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilization: 70
   # Fraction of /orders requests answered with HTTP 500, for rollback demos.
   failRate: "0"
   resources:
