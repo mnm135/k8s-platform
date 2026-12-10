@@ -1,12 +1,13 @@
 # kube-prometheus-stack: Prometheus Operator, Prometheus, Grafana, kube-state-metrics and
-# node-exporter
+# node-exporter. Wave 4: NATS and orders (waves 5, 6) ship PodMonitors, whose CRD this
+# stack installs.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: kube-prometheus-stack
   namespace: argocd
   annotations:
-    argocd.argoproj.io/sync-wave: "5"
+    argocd.argoproj.io/sync-wave: "4"
 spec:
   project: platform
   sources:
