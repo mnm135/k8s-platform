@@ -13,8 +13,6 @@ api:
     minReplicas: 2
     maxReplicas: 6
     targetCPUUtilization: 70
-  # Fraction of /orders requests answered with HTTP 500, for rollback demos.
-  failRate: "0"
   resources:
     requests: { cpu: 20m, memory: 32Mi }
     limits: { memory: 128Mi }
@@ -34,6 +32,10 @@ worker:
   resources:
     requests: { cpu: 20m, memory: 32Mi }
     limits: { memory: 128Mi }
+
+rollingUpdate:
+  minReadySeconds: 5
+  progressDeadlineSeconds: 180
 
 monitoring:
   enabled: true

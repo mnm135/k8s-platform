@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"math/rand/v2"
 	"net/http"
 	"os"
 	"os/signal"
@@ -119,8 +118,7 @@ func run(ctx context.Context) error {
 	mode := env("MODE", "api")
 	switch mode {
 	case "api":
-		failRate, _ := strconv.ParseFloat(env("FAIL_RATE", "0"), 64)
-		registerAPI(mux, db, js, failRate)
+		registerAPI(mux, db, js)
 	case "worker":
 		cc, err := startWorker(ctx, db, js)
 		if err != nil {
@@ -167,13 +165,13 @@ func setup(ctx context.Context, db *pgxpool.Pool, js jetstream.JetStream) error 
 	return err
 }
 
-func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, js jetstream.JetStream, failRate float64) {
+func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, js jetstream.JetStream) {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(indexHTML)
 	})
 
-	mux.HandleFunc("GET /orders", instrument("list", failRate, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /orders", instrument("list", func(w http.ResponseWriter, r *http.Request) {
 		rows, err := db.Query(r.Context(), `SELECT id, item, status, created_at FROM orders ORDER BY id DESC LIMIT 20`)
 		if err != nil {
 			httpError(w, err)
@@ -192,7 +190,7 @@ func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, js jetstream.JetStream, f
 		writeJSON(w, http.StatusOK, orders)
 	}))
 
-	mux.HandleFunc("POST /orders", instrument("create", failRate, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /orders", instrument("create", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Item string `json:"item"`
 		}
@@ -243,16 +241,12 @@ func startWorker(ctx context.Context, db *pgxpool.Pool, js jetstream.JetStream) 
 	})
 }
 
-// instrument records metrics and injects failures (FAIL_RATE) to demo automated rollbacks.
-func instrument(name string, failRate float64, h http.HandlerFunc) http.HandlerFunc {
+// instrument records request count and latency per handler and status code.
+func instrument(name string, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, code: http.StatusOK}
-		if rand.Float64() < failRate {
-			http.Error(rec, "injected failure", http.StatusInternalServerError)
-		} else {
-			h(rec, r)
-		}
+		h(rec, r)
 		httpRequests.WithLabelValues(name, strconv.Itoa(rec.code)).Inc()
 		httpDuration.WithLabelValues(name).Observe(time.Since(start).Seconds())
 	}
