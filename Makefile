@@ -48,9 +48,13 @@ cluster: ## Create the local kind cluster (idempotent)
 
 .PHONY: argocd
 argocd: ## Install Argo CD once with Helm
-	@if helm --kube-context $(KUBE_CONTEXT) status argocd -n argocd >/dev/null 2>&1; then \
+	@if helm --kube-context $(KUBE_CONTEXT) list -n argocd --deployed -q | grep -qx argocd; then \
 	  echo "Argo CD already installed, it is now managed from Git (skipping Helm)."; \
 	else \
+	  if helm --kube-context $(KUBE_CONTEXT) status argocd -n argocd >/dev/null 2>&1; then \
+	    echo "Removing an unfinished Argo CD release before installing again."; \
+	    helm --kube-context $(KUBE_CONTEXT) uninstall argocd -n argocd --wait; \
+	  fi; \
 	  helm --kube-context $(KUBE_CONTEXT) install argocd argo-cd \
 	    --repo $(ARGOCD_HELM_REPO) --version $(ARGOCD_CHART_VERSION) \
 	    --namespace argocd --create-namespace \

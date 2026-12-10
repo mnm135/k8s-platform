@@ -1,0 +1,31 @@
+{{- with .Values.worker.autoscaling }}
+{{- if .enabled }}
+{{- /*
+KEDA polls the NATS monitoring endpoint for the number of messages pending for the worker
+consumer and drives an HPA it creates: replicas = ceil(pending / lagThreshold), within
+minReplicas..maxReplicas. Scaling from and to zero is done by KEDA itself.
+*/}}
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ $.Release.Name }}-worker
+  labels:
+    {{- include "orders.labels" $ | nindent 4 }}
+spec:
+  scaleTargetRef:
+    name: {{ $.Release.Name }}-worker
+  minReplicaCount: {{ .minReplicas }}
+  maxReplicaCount: {{ .maxReplicas }}
+  pollingInterval: {{ .pollingInterval }}
+  cooldownPeriod: {{ .cooldownPeriod }}
+  triggers:
+    - type: nats-jetstream
+      metadata:
+        natsServerMonitoringEndpoint: {{ .natsMonitoringEndpoint | quote }}
+        # $G is the default account of a NATS server without authentication.
+        account: "$G"
+        stream: ORDERS
+        consumer: worker
+        lagThreshold: {{ .lagThreshold | quote }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,11 @@
+# Values for KEDA (chart from kedacore.github.io/charts).
+resources:
+  operator:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: null, memory: 512Mi }
+  metricServer:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: null, memory: 512Mi }
+  webhooks:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { cpu: null, memory: 256Mi }

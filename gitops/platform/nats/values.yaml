@@ -8,6 +8,12 @@ config:
   monitor:
     enabled: true
 
+# Expose the monitoring port (8222) on the Service: KEDA reads the queue length from it.
+service:
+  ports:
+    monitor:
+      enabled: true
+
 container:
   merge:
     resources:
