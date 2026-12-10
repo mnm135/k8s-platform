@@ -18,6 +18,8 @@ spec:
     - https://nats-io.github.io/k8s/helm/charts/
     - https://kedacore.github.io/charts
     - https://kubernetes-sigs.github.io/metrics-server/
+    - https://prometheus-community.github.io/helm-charts
+    - ghcr.io/grafana-community/helm-charts
   destinations:
     - server: https://kubernetes.default.svc
       namespace: "*"
