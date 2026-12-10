@@ -16,6 +16,10 @@ ARGOCD_HELM_REPO     := https://argoproj.github.io/argo-helm
 ORDERS_CHART   := charts/orders
 ORDERS_IMAGE   := k8s-platform/orders:$(shell awk '/^appVersion:/ {gsub(/"/, "", $$2); print $$2}' $(ORDERS_CHART)/Chart.yaml)
 
+K6_IMAGE       := grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
+LOAD_RATE      ?= 20
+LOAD_DURATION  ?= 1m
+
 CRD_SCHEMAS := https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
 
 .PHONY: help
@@ -89,6 +93,15 @@ ca-cert: ## Export the local CA certificate to .local/ca.crt (to trust *.platfor
 	@$(KUBECTL) -n cert-manager get secret local-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > .local/ca.crt
 	@echo "Saved .local/ca.crt. Test: curl --cacert .local/ca.crt https://argocd.platform.localhost/healthz"
 	@echo "A new CA is generated on every 'make up', so a trusted copy must be replaced after a rebuild."
+
+.PHONY: load
+load: ca-cert ## Run the k6 load test against the orders API (LOAD_RATE=20 LOAD_DURATION=1m)
+	@node_ip=$$(docker inspect -f '{{(index .NetworkSettings.Networks "kind").IPAddress}}' $(CLUSTER_NAME)-control-plane); \
+	docker run --rm --network kind \
+	  -v "$(CURDIR)/tests/load:/scripts:ro" -v "$(CURDIR)/.local/ca.crt:/etc/k6/ca.crt:ro" \
+	  -e SSL_CERT_FILE=/etc/k6/ca.crt -e GATEWAY_ADDR=$$node_ip:30443 \
+	  -e RATE=$(LOAD_RATE) -e DURATION=$(LOAD_DURATION) \
+	  $(K6_IMAGE) run /scripts/orders.js
 
 .PHONY: argocd-password
 argocd-password: ## Print the initial Argo CD admin password
