@@ -1,0 +1,17 @@
+image:
+  tag: "0.1.3"
+
+api:
+  replicas: 1
+  autoscaling:
+    enabled: false
+
+worker:
+  autoscaling:
+    maxReplicas: 3
+
+monitoring:
+  dashboard: false
+
+route:
+  hostname: orders-dev.platform.localhost

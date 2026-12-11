@@ -31,11 +31,14 @@ import (
 //go:embed index.html
 var indexHTML []byte
 
+var (
+	streamName = env("NATS_STREAM", "orders")
+	subject    = streamName + ".created"
+)
+
 const (
-	streamName = "ORDERS"
-	subject    = "orders.created"
-	consumer   = "worker"
-	schema     = `CREATE TABLE IF NOT EXISTS orders (
+	consumer = "worker"
+	schema   = `CREATE TABLE IF NOT EXISTS orders (
 		id         BIGSERIAL PRIMARY KEY,
 		item       TEXT        NOT NULL,
 		status     TEXT        NOT NULL DEFAULT 'pending',
@@ -159,7 +162,7 @@ func setup(ctx context.Context, db *pgxpool.Pool, js jetstream.JetStream) error 
 	// WorkQueue retention: a message is removed once the worker acknowledges it,
 	// so the number of pending messages is the queue length (used by KEDA later).
 	_, err = js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
-		Name: streamName, Subjects: []string{"orders.>"},
+		Name: streamName, Subjects: []string{streamName + ".>"},
 		Retention: jetstream.WorkQueuePolicy, Storage: jetstream.FileStorage,
 	})
 	return err

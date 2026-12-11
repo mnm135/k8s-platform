@@ -3,7 +3,10 @@ image:
   tag: ""
   pullPolicy: IfNotPresent
 
-natsUrl: nats://nats.nats.svc:4222
+nats:
+  url: nats://nats.nats.svc:4222
+  # Empty: the namespace, so environments sharing one NATS server keep separate queues.
+  stream: ""
 
 api:
   # Used only when autoscaling is disabled.
@@ -39,6 +42,7 @@ rollingUpdate:
 
 monitoring:
   enabled: true
+  dashboard: true
 
 postgres:
   instances: 1

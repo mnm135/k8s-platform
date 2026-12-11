@@ -16,3 +16,8 @@ app.kubernetes.io/component: {{ .component }}
 {{- define "orders.dbName" -}}
 {{ .Release.Name }}-db
 {{- end }}
+
+{{/* JetStream stream of this release; defaults to the namespace, one stream per environment. */}}
+{{- define "orders.natsStream" -}}
+{{ .Values.nats.stream | default .Release.Namespace }}
+{{- end }}

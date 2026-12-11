@@ -19,6 +19,8 @@ ORDERS_IMAGE   := k8s-platform/orders:$(shell awk '/^appVersion:/ {gsub(/"/, "",
 K6_IMAGE       := grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
 LOAD_RATE      ?= 20
 LOAD_DURATION  ?= 1m
+LOAD_ENV       ?= prod
+LOAD_HOST      := $(if $(filter prod,$(LOAD_ENV)),orders,orders-$(LOAD_ENV)).platform.localhost
 
 CRD_SCHEMAS := https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
 
@@ -80,7 +82,7 @@ bootstrap: ## Apply the root app-of-apps and wait until every Application is Syn
 	$(KUBECTL) -n argocd wait applications --all --for=jsonpath='{.status.health.status}'=Healthy --timeout=300s
 	@$(KUBECTL) -n argocd get applications
 	@echo "Argo CD UI: https://argocd.platform.localhost (trust the CA with 'make ca-cert')"
-	@echo "Orders app: https://orders.platform.localhost"
+	@echo "Orders app: https://orders.platform.localhost (prod), https://orders-dev.platform.localhost (dev)"
 	@echo "Grafana:    https://grafana.platform.localhost (user admin, 'make grafana-password')"
 
 .PHONY: argocd-ui
@@ -96,12 +98,12 @@ ca-cert: ## Export the local CA certificate to .local/ca.crt (to trust *.platfor
 	@echo "A new CA is generated on every 'make up', so a trusted copy must be replaced after a rebuild."
 
 .PHONY: load
-load: ca-cert ## Run the k6 load test against the orders API (LOAD_RATE=20 LOAD_DURATION=1m)
+load: ca-cert ## Run the k6 load test against the orders API (LOAD_ENV=prod LOAD_RATE=20 LOAD_DURATION=1m)
 	@node_ip=$$(docker inspect -f '{{(index .NetworkSettings.Networks "kind").IPAddress}}' $(CLUSTER_NAME)-control-plane); \
 	docker run --rm --network kind \
 	  -v "$(CURDIR)/tests/load:/scripts:ro" -v "$(CURDIR)/.local/ca.crt:/etc/k6/ca.crt:ro" \
 	  -e SSL_CERT_FILE=/etc/k6/ca.crt -e GATEWAY_ADDR=$$node_ip:30443 \
-	  -e RATE=$(LOAD_RATE) -e DURATION=$(LOAD_DURATION) \
+	  -e BASE_URL=https://$(LOAD_HOST) -e RATE=$(LOAD_RATE) -e DURATION=$(LOAD_DURATION) \
 	  $(K6_IMAGE) run /scripts/orders.js
 
 .PHONY: argocd-password
@@ -129,5 +131,9 @@ lint: ## Run pre-commit hooks and validate Kubernetes manifests
 	  -ignore-filename-pattern 'values\.yaml$$' \
 	  gitops
 	helm lint --strict $(ORDERS_CHART)
-	helm template orders $(ORDERS_CHART) --namespace orders | kubeconform -strict -summary \
-	  -kubernetes-version 1.35.0 -schema-location default -schema-location '$(CRD_SCHEMAS)'
+	@for values in gitops/envs/*/orders/values.yaml; do \
+	  env=$$(basename $$(dirname $$(dirname $$values))); echo "orders-$$env:"; \
+	  helm lint --strict $(ORDERS_CHART) --values $$values --quiet; \
+	  helm template orders $(ORDERS_CHART) --namespace orders-$$env --values $$values | kubeconform -strict -summary \
+	    -kubernetes-version 1.35.0 -schema-location default -schema-location '$(CRD_SCHEMAS)'; \
+	done

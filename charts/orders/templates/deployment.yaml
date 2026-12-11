@@ -50,7 +50,9 @@ spec:
             - name: MODE
               value: {{ $component }}
             - name: NATS_URL
-              value: {{ $.Values.natsUrl }}
+              value: {{ $.Values.nats.url }}
+            - name: NATS_STREAM
+              value: {{ include "orders.natsStream" $ }}
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:

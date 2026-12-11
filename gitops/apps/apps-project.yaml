@@ -12,7 +12,9 @@ spec:
     - https://github.com/mnm135/k8s-platform.git
   destinations:
     - server: https://kubernetes.default.svc
-      namespace: orders
+      namespace: orders-dev
+    - server: https://kubernetes.default.svc
+      namespace: orders-prod
   clusterResourceWhitelist:
     - group: ""
       kind: Namespace

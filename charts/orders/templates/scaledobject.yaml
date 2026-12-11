@@ -24,7 +24,7 @@ spec:
         natsServerMonitoringEndpoint: {{ .natsMonitoringEndpoint | quote }}
         # $G is the default account of a NATS server without authentication.
         account: "$G"
-        stream: ORDERS
+        stream: {{ include "orders.natsStream" $ }}
         consumer: worker
         lagThreshold: {{ .lagThreshold | quote }}
 {{- end }}
