@@ -44,6 +44,30 @@ monitoring:
   enabled: true
   dashboard: true
 
+# Exceptions to the namespace default deny (policies/network/baseline).
+networkPolicy:
+  enabled: true
+  gateway:
+    namespace: envoy-gateway-system
+    podLabels:
+      gateway.envoyproxy.io/owning-gateway-name: platform
+  prometheus:
+    namespace: monitoring
+    podLabels:
+      app.kubernetes.io/name: prometheus
+  nats:
+    namespace: nats
+    podLabels:
+      app.kubernetes.io/name: nats
+    port: 4222
+  cnpgOperator:
+    namespace: cnpg-system
+    podLabels:
+      app.kubernetes.io/name: cloudnative-pg
+  apiServer:
+    cidrs: ["0.0.0.0/0"]
+    port: 6443
+
 postgres:
   instances: 1
   storageSize: 1Gi

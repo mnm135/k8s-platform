@@ -144,7 +144,7 @@ lint: ## Run pre-commit hooks and validate Kubernetes manifests
 	kubeconform -strict -summary -kubernetes-version 1.35.0 \
 	  -schema-location default -schema-location '$(CRD_SCHEMAS)' \
 	  -ignore-filename-pattern 'values\.yaml$$' \
-	  gitops
+	  gitops policies
 	helm lint --strict $(ORDERS_CHART)
 	@for values in gitops/envs/*/orders/values.yaml; do \
 	  env=$$(basename $$(dirname $$(dirname $$values))); echo "orders-$$env:"; \

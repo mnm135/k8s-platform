@@ -1,0 +1,11 @@
+# Namespace baseline: no pod accepts or opens any connection unless another
+# NetworkPolicy allows it. Applications add their own exceptions (charts/orders).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
