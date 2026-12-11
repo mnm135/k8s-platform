@@ -14,6 +14,9 @@ ARGOCD_CHART_VERSION := $(shell awk '/chart: argo-cd/ {f=1} f && /targetRevision
 ARGOCD_HELM_REPO     := https://argoproj.github.io/argo-helm
 
 ORDERS_CHART   := charts/orders
+ORDERS_SRC     := apps/orders
+# Same toolchain as the build stage of apps/orders/Dockerfile; used when Go is not installed.
+GO_IMAGE       := golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d
 ORDERS_IMAGE   := k8s-platform/orders:$(shell awk '/^appVersion:/ {gsub(/"/, "", $$2); print $$2}' $(ORDERS_CHART)/Chart.yaml)
 
 K6_IMAGE       := grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
@@ -69,7 +72,7 @@ argocd: ## Install Argo CD once with Helm
 
 .PHONY: image
 image: ## Build the orders image (tag = chart appVersion) and load it into kind
-	docker build -t $(ORDERS_IMAGE) apps/orders
+	docker build -t $(ORDERS_IMAGE) $(ORDERS_SRC)
 	kind load docker-image $(ORDERS_IMAGE) --name $(CLUSTER_NAME)
 
 .PHONY: bootstrap
@@ -122,6 +125,15 @@ destroy: ## Delete the local kind cluster
 status: ## Show cluster nodes and pods in all namespaces
 	kubectl --context $(KUBE_CONTEXT) get nodes
 	kubectl --context $(KUBE_CONTEXT) get pods -A
+
+.PHONY: test
+test: ## Run the Go unit tests of the orders app (in a container if Go is not installed)
+	@if command -v go >/dev/null 2>&1; then \
+	  cd $(ORDERS_SRC) && go test -count=1 -cover ./...; \
+	else \
+	  docker run --rm -v "$(CURDIR)/$(ORDERS_SRC):/src" -w /src -e CGO_ENABLED=0 \
+	    $(GO_IMAGE) go test -count=1 -cover ./...; \
+	fi
 
 .PHONY: lint
 lint: ## Run pre-commit hooks and validate Kubernetes manifests

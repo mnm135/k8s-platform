@@ -1,0 +1,100 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/prometheus/client_golang/prometheus/testutil"
+)
+
+// Handlers that reject a request before touching Postgres or NATS can be tested
+// without dependencies; the full flow is covered by the load test on the cluster.
+func newTestMux() *http.ServeMux {
+	mux := http.NewServeMux()
+	registerAPI(mux, nil, nil)
+	return mux
+}
+
+func TestCreateOrderRejectsInvalidBody(t *testing.T) {
+	for name, body := range map[string]string{
+		"not json":   "item=book",
+		"empty item": `{"item": ""}`,
+		"no item":    `{}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			newTestMux().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/orders", strings.NewReader(body)))
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+			}
+		})
+	}
+}
+
+func TestIndexPage(t *testing.T) {
+	rec := httptest.NewRecorder()
+	newTestMux().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Fatalf("Content-Type = %q, want text/html", ct)
+	}
+}
+
+func TestUnknownPathIsNotFound(t *testing.T) {
+	rec := httptest.NewRecorder()
+	newTestMux().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/nope", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusNotFound)
+	}
+}
+
+func TestInstrumentCountsStatusCode(t *testing.T) {
+	h := instrument("test", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+	})
+	before := testutil.ToFloat64(httpRequests.WithLabelValues("test", "418"))
+	h(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	if got := testutil.ToFloat64(httpRequests.WithLabelValues("test", "418")) - before; got != 1 {
+		t.Fatalf("http_requests_total{code=418} grew by %v, want 1", got)
+	}
+}
+
+func TestInstrumentDefaultsTo200(t *testing.T) {
+	h := instrument("implicit", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	})
+	h(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	if got := testutil.ToFloat64(httpRequests.WithLabelValues("implicit", "200")); got != 1 {
+		t.Fatalf("http_requests_total{code=200} = %v, want 1", got)
+	}
+}
+
+func TestWriteJSON(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeJSON(rec, http.StatusCreated, order{ID: 7, Item: "book", Status: "pending"})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusCreated)
+	}
+	var got order
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != 7 || got.Item != "book" {
+		t.Fatalf("body = %+v", got)
+	}
+}
+
+func TestEnv(t *testing.T) {
+	t.Setenv("ORDERS_TEST_VAR", "set")
+	if got := env("ORDERS_TEST_VAR", "default"); got != "set" {
+		t.Fatalf("env = %q, want set", got)
+	}
+	if got := env("ORDERS_TEST_UNSET", "default"); got != "default" {
+		t.Fatalf("env = %q, want default", got)
+	}
+}

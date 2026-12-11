@@ -87,7 +87,11 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer nc.Drain()
+	defer func() {
+		if err := nc.Drain(); err != nil {
+			slog.Warn("nats drain failed", "err", err)
+		}
+	}()
 	js, err := jetstream.New(nc)
 	if err != nil {
 		return err
@@ -137,7 +141,9 @@ func run(ctx context.Context) error {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		srv.Shutdown(shutdown)
+		if err := srv.Shutdown(shutdown); err != nil {
+			slog.Warn("graceful shutdown failed", "err", err)
+		}
 	}()
 	slog.Info("listening", "mode", mode, "addr", srv.Addr)
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
@@ -229,19 +235,30 @@ func startWorker(ctx context.Context, db *pgxpool.Pool, js jetstream.JetStream) 
 		id, err := strconv.ParseInt(string(msg.Data()), 10, 64)
 		if err != nil {
 			slog.Error("bad message, dropping", "data", string(msg.Data()))
-			msg.Term()
+			ackLog(msg.Term(), "term", 0)
 			return
 		}
 		time.Sleep(work) // simulated processing
 		if _, err := db.Exec(ctx, `UPDATE orders SET status = 'done', updated_at = now() WHERE id = $1`, id); err != nil {
 			slog.Error("update failed, will be redelivered", "id", id, "err", err)
-			msg.Nak()
+			ackLog(msg.Nak(), "nak", id)
 			return
 		}
-		msg.Ack()
+		if err := msg.Ack(); err != nil {
+			// The update is already committed; a lost ack only means a harmless redelivery.
+			ackLog(err, "ack", id)
+			return
+		}
 		ordersProcessed.Inc()
 		slog.Info("order processed", "id", id)
 	})
+}
+
+// ackLog logs a failed JetStream acknowledgement; the message is then redelivered after AckWait.
+func ackLog(err error, op string, id int64) {
+	if err != nil {
+		slog.Warn("jetstream "+op+" failed", "id", id, "err", err)
+	}
 }
 
 // instrument records request count and latency per handler and status code.
