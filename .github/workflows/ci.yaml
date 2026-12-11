@@ -15,6 +15,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  IMAGE: ghcr.io/${{ github.repository }}/orders
+  DEV_VALUES: gitops/envs/dev/orders/values.yaml
+  BUMP_BRANCH: release/orders-dev
   GOLANGCI_LINT_VERSION: v2.16.0
   HELM_VERSION: v4.3.3
   KUBECONFORM_VERSION: v0.8.0
@@ -118,3 +121,125 @@ jobs:
           tags: orders:ci-${{ github.sha }}
           cache-from: type=gha,scope=orders
           cache-to: type=gha,scope=orders,mode=max
+
+  publish:
+    name: publish (GHCR)
+    needs: [go, manifests, secrets, image]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      commit: ${{ steps.version.outputs.commit }}
+      digest: ${{ steps.digest.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Image tag from the last change to the app
+        id: version
+        run: |
+          commit=$(git log -1 --format=%H -- apps/orders)
+          echo "commit=${commit}" >> "$GITHUB_OUTPUT"
+          echo "tag=sha-${commit:0:7}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Already published?
+        id: exists
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if docker buildx imagetools inspect "${IMAGE}:${TAG}" >/dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "${IMAGE}:${TAG} already exists, skipping the build."
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: OCI labels
+        id: meta
+        if: steps.exists.outputs.published == 'false'
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          tags: type=raw,value=${{ steps.version.outputs.tag }}
+      - name: docker build and push
+        if: steps.exists.outputs.published == 'false'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: apps/orders
+          # amd64 for GitHub runners and EKS nodes, arm64 for kind on Apple Silicon.
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=orders
+          cache-to: type=gha,scope=orders,mode=max
+      - name: Image digest
+        id: digest
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          digest=$(docker buildx imagetools inspect "${IMAGE}:${TAG}" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+          echo "${IMAGE}:${TAG}@${digest}"
+
+  bump-dev:
+    name: bump dev (pull request)
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Release bot token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Point dev at the image
+        env:
+          TAG: ${{ needs.publish.outputs.tag }}
+        run: |
+          sed -i -E "/^image:/,/^[^ ]/ s/^(  tag: ).*/\1\"${TAG}\"/" "$DEV_VALUES"
+          grep -qx "  tag: \"${TAG}\"" "$DEV_VALUES" || { echo "image.tag not set in $DEV_VALUES"; exit 1; }
+          git diff
+      - name: Open or update the pull request
+        id: pr
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          sign-commits: true
+          branch: ${{ env.BUMP_BRANCH }}
+          delete-branch: true
+          add-paths: ${{ env.DEV_VALUES }}
+          commit-message: "deploy orders ${{ needs.publish.outputs.tag }} to dev"
+          title: "deploy orders ${{ needs.publish.outputs.tag }} to dev"
+          body: |
+            Points the dev environment at the image built from ${{ needs.publish.outputs.commit }}.
+
+            - Image: `${{ env.IMAGE }}:${{ needs.publish.outputs.tag }}`
+            - Digest: `${{ needs.publish.outputs.digest }}`
+            - Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            Merges automatically once the required checks pass; Argo CD then syncs `orders-dev`.
+            To promote to production, open a pull request that sets the same tag in
+            `gitops/envs/prod/orders/values.yaml`.
+      - name: Enable auto-merge
+        if: steps.pr.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_NUMBER: ${{ steps.pr.outputs.pull-request-number }}
+        run: gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --auto --squash
