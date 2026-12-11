@@ -1,5 +1,5 @@
 image:
-  repository: k8s-platform/orders
+  repository: ghcr.io/mnm135/k8s-platform/orders
   tag: ""
   pullPolicy: IfNotPresent
 

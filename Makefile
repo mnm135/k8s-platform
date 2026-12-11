@@ -17,7 +17,10 @@ ORDERS_CHART   := charts/orders
 ORDERS_SRC     := apps/orders
 # Same toolchain as the build stage of apps/orders/Dockerfile; used when Go is not installed.
 GO_IMAGE       := golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d
-ORDERS_IMAGE   := k8s-platform/orders:$(shell awk '/^appVersion:/ {gsub(/"/, "", $$2); print $$2}' $(ORDERS_CHART)/Chart.yaml)
+IMAGE_ENV      ?= dev
+ORDERS_REPO    := $(shell awk '/^image:/ {f=1; next} f && /^  repository:/ {print $$2; exit}' $(ORDERS_CHART)/values.yaml)
+ORDERS_TAG     := $(shell awk '/^image:/ {f=1; next} f && /^  tag:/ {gsub(/"/, "", $$2); print $$2; exit}' gitops/envs/$(IMAGE_ENV)/orders/values.yaml)
+ORDERS_IMAGE   := $(ORDERS_REPO):$(ORDERS_TAG)
 
 K6_IMAGE       := grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
 LOAD_RATE      ?= 20
@@ -42,7 +45,7 @@ tools-check: ## Verify that required CLI tools are installed and Docker is runni
 	@docker info >/dev/null 2>&1 || { echo "Docker daemon is not running."; exit 1; }
 
 .PHONY: up
-up: tools-check cluster argocd image bootstrap ## Create the full local platform from scratch
+up: tools-check cluster argocd bootstrap ## Create the full local platform from scratch
 
 .PHONY: cluster
 cluster: ## Create the local kind cluster (idempotent)
@@ -71,7 +74,7 @@ argocd: ## Install Argo CD once with Helm
 	fi
 
 .PHONY: image
-image: ## Build the orders image (tag = chart appVersion) and load it into kind
+image: ## Offline: build the working tree under the tag deployed in IMAGE_ENV (default dev) and load it into kind
 	docker build -t $(ORDERS_IMAGE) $(ORDERS_SRC)
 	kind load docker-image $(ORDERS_IMAGE) --name $(CLUSTER_NAME)
 
