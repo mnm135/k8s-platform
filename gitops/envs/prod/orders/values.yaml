@@ -1,6 +1,6 @@
 # Production: autoscaled API and worker; versions are promoted here from dev.
 image:
-  tag: "0.1.4"
+  tag: "sha-9309154"
 
 route:
   hostname: orders.platform.localhost
