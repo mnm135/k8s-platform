@@ -10,30 +10,36 @@ spec:
   goTemplate: true
   goTemplateOptions: ["missingkey=error"]
   generators:
-    - list:
-        elements:
-          - env: dev
-          - env: prod
+    - git:
+        repoURL: https://github.com/mnm135/k8s-platform.git
+        revision: main
+        files:
+          - path: gitops/envs/*/orders/config.yaml
+        values:
+          env: "{{ index .path.segments 2 }}"
   template:
     metadata:
-      name: orders-{{ .env }}
+      name: orders-{{ .values.env }}
       labels:
-        env: "{{ .env }}"
+        env: "{{ .values.env }}"
       finalizers:
         - resources-finalizer.argocd.argoproj.io
     spec:
       project: apps
-      source:
-        repoURL: https://github.com/mnm135/k8s-platform.git
-        targetRevision: main
-        path: charts/orders
-        helm:
-          releaseName: orders
-          valueFiles:
-            - ../../gitops/envs/{{ .env }}/orders/values.yaml
+      sources:
+        - repoURL: ghcr.io/mnm135/k8s-platform/charts
+          chart: orders
+          targetRevision: "{{ .chartVersion }}"
+          helm:
+            releaseName: orders
+            valueFiles:
+              - $values/gitops/envs/{{ .values.env }}/orders/values.yaml
+        - repoURL: https://github.com/mnm135/k8s-platform.git
+          targetRevision: main
+          ref: values
       destination:
         server: https://kubernetes.default.svc
-        namespace: orders-{{ .env }}
+        namespace: orders-{{ .values.env }}
       syncPolicy:
         automated:
           prune: true
