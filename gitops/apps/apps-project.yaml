@@ -10,6 +10,7 @@ spec:
   description: Application workloads
   sourceRepos:
     - https://github.com/mnm135/k8s-platform.git
+    - ghcr.io/mnm135/k8s-platform/charts
   destinations:
     - server: https://kubernetes.default.svc
       namespace: orders-dev

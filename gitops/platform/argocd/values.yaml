@@ -22,6 +22,11 @@ configs:
       name: envoyproxy
       url: docker.io/envoyproxy
       enableOCI: "true"
+    k8s-platform-charts:
+      type: helm
+      name: k8s-platform-charts
+      url: ghcr.io/mnm135/k8s-platform/charts
+      enableOCI: "true"
 
 dex:
   enabled: false

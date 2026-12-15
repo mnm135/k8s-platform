@@ -16,7 +16,10 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/${{ github.repository }}/orders
+  CHART_DIR: charts/orders
+  CHART_REPO: oci://ghcr.io/${{ github.repository }}/charts
   DEV_VALUES: gitops/envs/dev/orders/values.yaml
+  DEV_CONFIG: gitops/envs/dev/orders/config.yaml
   BUMP_BRANCH: release/orders-dev
   GOLANGCI_LINT_VERSION: v2.16.0
   HELM_VERSION: v4.3.3
@@ -84,6 +87,25 @@ jobs:
         run: make lint
         env:
           SKIP: gitleaks
+      - name: Chart version bumped when the chart changed
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            echo "No base commit to compare with."; exit 0
+          fi
+          git fetch --no-tags --depth=1 origin "$BASE"
+          if git diff --quiet "$BASE" HEAD -- "$CHART_DIR"; then
+            echo "$CHART_DIR unchanged."; exit 0
+          fi
+          old=$(git show "${BASE}:${CHART_DIR}/Chart.yaml" | awk '/^version:/ {print $2}')
+          new=$(awk '/^version:/ {print $2}' "${CHART_DIR}/Chart.yaml")
+          echo "Chart version: ${old} -> ${new}"
+          if [ "$old" = "$new" ] || [ "$(printf '%s\n%s\n' "$old" "$new" | sort -V | tail -1)" != "$new" ]; then
+            echo "::error file=${CHART_DIR}/Chart.yaml::${CHART_DIR} changed, so 'version' must be raised above ${old}."
+            exit 1
+          fi
 
   secrets:
     name: secrets (gitleaks)
@@ -192,9 +214,54 @@ jobs:
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
           echo "${IMAGE}:${TAG}@${digest}"
 
+  publish-chart:
+    name: publish chart (GHCR)
+    needs: [go, manifests, secrets, image]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Chart version
+        id: version
+        run: echo "version=$(awk '/^version:/ {print $2}' "${CHART_DIR}/Chart.yaml")" >> "$GITHUB_OUTPUT"
+      - name: Log in to GHCR
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: echo "$TOKEN" | helm registry login ghcr.io --username "$ACTOR" --password-stdin
+      - name: Already published?
+        id: exists
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if out=$(helm show chart "${CHART_REPO}/orders" --version "$VERSION" 2>&1); then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "${CHART_REPO}/orders:${VERSION} already exists, skipping the push."
+          elif grep -qiE 'not found|name unknown|manifest unknown|denied' <<<"$out"; then
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "$out"; exit 1
+          fi
+      - name: helm package and push
+        if: steps.exists.outputs.published == 'false'
+        run: |
+          helm package "$CHART_DIR" --destination dist
+          helm push dist/orders-*.tgz "$CHART_REPO"
+
   bump-dev:
     name: bump dev (pull request)
-    needs: publish
+    needs: [publish, publish-chart]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -209,12 +276,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Point dev at the image
+      - name: Point dev at the image and the chart
         env:
           TAG: ${{ needs.publish.outputs.tag }}
+          CHART_VERSION: ${{ needs.publish-chart.outputs.version }}
         run: |
           sed -i -E "/^image:/,/^[^ ]/ s/^(  tag: ).*/\1\"${TAG}\"/" "$DEV_VALUES"
           grep -qx "  tag: \"${TAG}\"" "$DEV_VALUES" || { echo "image.tag not set in $DEV_VALUES"; exit 1; }
+          sed -i -E "s/^(chartVersion: ).*/\1\"${CHART_VERSION}\"/" "$DEV_CONFIG"
+          grep -qx "chartVersion: \"${CHART_VERSION}\"" "$DEV_CONFIG" || { echo "chartVersion not set in $DEV_CONFIG"; exit 1; }
           git diff
       - name: Open or update the pull request
         id: pr
@@ -224,19 +294,23 @@ jobs:
           sign-commits: true
           branch: ${{ env.BUMP_BRANCH }}
           delete-branch: true
-          add-paths: ${{ env.DEV_VALUES }}
-          commit-message: "deploy orders ${{ needs.publish.outputs.tag }} to dev"
-          title: "deploy orders ${{ needs.publish.outputs.tag }} to dev"
+          add-paths: |
+            ${{ env.DEV_VALUES }}
+            ${{ env.DEV_CONFIG }}
+          commit-message: "deploy orders ${{ needs.publish.outputs.tag }} (chart ${{ needs.publish-chart.outputs.version }}) to dev"
+          title: "deploy orders ${{ needs.publish.outputs.tag }} (chart ${{ needs.publish-chart.outputs.version }}) to dev"
           body: |
-            Points the dev environment at the image built from ${{ needs.publish.outputs.commit }}.
+            Points the dev environment at the image built from ${{ needs.publish.outputs.commit }}
+            and at the chart version from `main`.
 
             - Image: `${{ env.IMAGE }}:${{ needs.publish.outputs.tag }}`
             - Digest: `${{ needs.publish.outputs.digest }}`
+            - Chart: `${{ env.CHART_REPO }}/orders:${{ needs.publish-chart.outputs.version }}`
             - Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
             Merges automatically once the required checks pass; Argo CD then syncs `orders-dev`.
-            To promote to production, open a pull request that sets the same tag in
-            `gitops/envs/prod/orders/values.yaml`.
+            To promote to production, open a pull request that copies `image.tag` and
+            `chartVersion` from `gitops/envs/dev/orders/` to `gitops/envs/prod/orders/`.
       - name: Enable auto-merge
         if: steps.pr.outputs.pull-request-number != ''
         env:

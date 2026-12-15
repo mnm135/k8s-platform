@@ -2,5 +2,8 @@ apiVersion: v2
 name: orders
 description: Orders API and worker (event-driven demo app) with its PostgreSQL cluster
 type: application
-version: 0.8.0
+version: 0.8.1
 appVersion: "0.1.4"
+home: https://github.com/mnm135/k8s-platform
+sources:
+  - https://github.com/mnm135/k8s-platform
