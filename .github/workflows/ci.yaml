@@ -21,11 +21,12 @@ env:
   DEV_VALUES: gitops/envs/dev/orders/values.yaml
   DEV_CONFIG: gitops/envs/dev/orders/config.yaml
   BUMP_BRANCH: release/orders-dev
+
   GOLANGCI_LINT_VERSION: v2.16.0
   HELM_VERSION: v4.3.3
   KUBECONFORM_VERSION: v0.8.0
   KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
-  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_VERSION: v8.30.1
   GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
   PRE_COMMIT_VERSION: 4.7.0
 
@@ -119,7 +120,7 @@ jobs:
       - name: Install gitleaks
         run: |
           curl -fsSLo /tmp/gitleaks.tar.gz \
-            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+            "https://github.com/gitleaks/gitleaks/releases/download/${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION#v}_linux_x64.tar.gz"
           echo "${GITLEAKS_SHA256}  /tmp/gitleaks.tar.gz" | sha256sum --check
           sudo tar -xzf /tmp/gitleaks.tar.gz -C /usr/local/bin gitleaks
       - name: gitleaks (all commits)

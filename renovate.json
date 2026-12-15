@@ -1,0 +1,113 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":semanticCommitsDisabled"],
+  "timezone": "Europe/Warsaw",
+  "schedule": ["before 9am on monday"],
+  "labels": ["dependencies"],
+  "prHourlyLimit": 0,
+  "prConcurrentLimit": 15,
+  "commitMessageAction": "update",
+  "minimumReleaseAge": "3 days",
+  "prCreation": "not-pending",
+  "internalChecksFilter": "strict",
+  "platformAutomerge": true,
+  "automergeStrategy": "squash",
+  "osvVulnerabilityAlerts": true,
+  "postUpdateOptions": ["gomodTidy"],
+  "argocd": {
+    "managerFilePatterns": ["/^gitops/apps/.+\\.yaml$/"]
+  },
+  "pre-commit": {
+    "enabled": true
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Container images pinned by tag and digest outside Dockerfiles",
+      "managerFilePatterns": ["/^Makefile$/", "/^infra/kind/cluster\\.yaml$/"],
+      "matchStrings": [
+        "(?<depName>[a-z0-9][a-z0-9./-]*):(?<currentValue>[\\w.-]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "CI tool versions marked with a '# renovate:' comment, with an optional SHA-256 of the release asset on the next line",
+      "managerFilePatterns": ["/^\\.github/workflows/.+\\.ya?ml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+[\\w-]+: \"?(?<currentValue>[^\\s\"]+)\"?(?:\\s+\\w+_SHA256: (?<currentDigest>[a-f0-9]{64}))?"
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "The orders image and chart are released by CI and promoted by pull request (bump-dev job in ci.yaml)",
+      "matchPackageNames": ["ghcr.io/mnm135/**"],
+      "enabled": false
+    },
+    {
+      "description": "Digest updates have no release date, so only versioned releases wait",
+      "matchUpdateTypes": ["digest", "pinDigest"],
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "GitHub Actions: patches and digests in one pull request, merged automatically after CI",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["patch", "digest"],
+      "groupName": "github actions (patch)",
+      "automerge": true
+    },
+    {
+      "description": "GitHub Actions: minor updates in one pull request, reviewed",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor"],
+      "groupName": "github actions (minor)"
+    },
+    {
+      "description": "CI and pre-commit tools: one pull request, so the same gitleaks version runs locally and in CI",
+      "matchManagers": ["custom.regex", "pre-commit"],
+      "matchFileNames": [".github/workflows/**", ".pre-commit-config.yaml"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "ci tools"
+    },
+    {
+      "description": "Renovate releases almost daily: the action's Renovate version and the config validator move together, once a month",
+      "matchPackageNames": ["ghcr.io/renovatebot/renovate", "renovatebot/pre-commit-hooks"],
+      "groupName": "renovate",
+      "schedule": ["before 9am on the first day of the month"]
+    },
+    {
+      "description": "Go toolchain: builder image in the Dockerfile, GO_IMAGE in the Makefile and the go directive move together",
+      "matchPackageNames": ["golang", "go"],
+      "groupName": "go toolchain"
+    },
+    {
+      "description": "Go modules of the orders app: non-major updates in one pull request",
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["require"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "go modules"
+    },
+    {
+      "description": "Platform charts reach every environment on the cluster in one sync: one pull request per chart, never merged automatically",
+      "matchManagers": ["argocd"],
+      "addLabels": ["platform"],
+      "automerge": false,
+      "prBodyNotes": [
+        "This chart is shared by all environments on the cluster. Read the chart's upgrade notes (CRDs, renamed values) before merging, and check the Application in Argo CD after the sync."
+      ]
+    },
+    {
+      "description": "A Kubernetes minor version for kind is a deliberate upgrade (kind CLI, kubeconform schema version): only on request from the Dependency Dashboard",
+      "matchPackageNames": ["kindest/node"],
+      "matchUpdateTypes": ["major", "minor"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Major updates are never merged automatically",
+      "matchUpdateTypes": ["major"],
+      "addLabels": ["major"],
+      "automerge": false
+    }
+  ]
+}
