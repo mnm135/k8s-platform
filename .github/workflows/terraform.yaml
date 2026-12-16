@@ -1,0 +1,38 @@
+name: terraform
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - infra/terraform/**
+      - .github/workflows/terraform.yaml
+      - .github/workflows/terraform-stack.yaml
+  push:
+    branches: [main]
+    paths:
+      - infra/terraform/**
+      - .github/workflows/terraform.yaml
+      - .github/workflows/terraform-stack.yaml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: terraform-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  foundation:
+    name: foundation
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/terraform-stack.yaml
+    with:
+      stack: foundation
+      environment: aws-foundation
+    secrets:
+      AWS_ACCOUNT_ID: ${{ secrets.AWS_MANAGEMENT_ACCOUNT_ID }}
+      TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
