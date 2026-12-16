@@ -1,5 +1,5 @@
 image:
-  tag: "sha-fd98c65"
+  tag: "sha-d631ca8"
 
 # Until the NATS server has accounts
 nats:
