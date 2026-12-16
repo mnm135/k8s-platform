@@ -104,6 +104,12 @@
       "dependencyDashboardApproval": true
     },
     {
+      "description": "Terraform: CLI version, providers with their lock files and the tflint AWS ruleset in one pull request, reviewed with a plan",
+      "matchManagers": ["terraform", "terraform-version", "tflint-plugin"],
+      "groupName": "terraform",
+      "automerge": false
+    },
+    {
       "description": "Major updates are never merged automatically",
       "matchUpdateTypes": ["major"],
       "addLabels": ["major"],

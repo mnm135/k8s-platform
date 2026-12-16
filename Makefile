@@ -139,7 +139,10 @@ test: ## Run the Go unit tests of the orders app (in a container if Go is not in
 	fi
 
 .PHONY: lint
-lint: ## Run pre-commit hooks and validate Kubernetes manifests
+lint: ## Run pre-commit hooks (incl. Terraform: fmt, validate, tflint, Checkov) and validate Kubernetes manifests
+	@for t in pre-commit terraform tflint helm kubeconform; do \
+	  command -v $$t >/dev/null || { echo "make lint needs '$$t' on PATH (see README)."; exit 1; }; \
+	done
 	pre-commit run --all-files
 	kubeconform -strict -summary -kubernetes-version 1.35.0 \
 	  -schema-location default -schema-location '$(CRD_SCHEMAS)' \
