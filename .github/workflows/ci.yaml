@@ -258,7 +258,19 @@ jobs:
         if: steps.exists.outputs.published == 'false'
         run: |
           helm package "$CHART_DIR" --destination dist
-          helm push dist/orders-*.tgz "$CHART_REPO"
+          attempts=3
+          for attempt in $(seq 1 "$attempts"); do
+            if helm push dist/orders-*.tgz "$CHART_REPO"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt "$attempts" ]; then
+              delay=$((attempt * 15))
+              echo "::warning::helm push failed (attempt ${attempt}/${attempts}), retrying in ${delay}s."
+              sleep "$delay"
+            fi
+          done
+          echo "::error::helm push failed after ${attempts} attempts."
+          exit 1
 
   bump-dev:
     name: bump dev (pull request)
