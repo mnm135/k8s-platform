@@ -138,6 +138,10 @@ test: ## Run the Go unit tests of the orders app (in a container if Go is not in
 	    $(GO_IMAGE) go test -count=1 -cover ./...; \
 	fi
 
+.PHONY: aws-bootstrap
+aws-bootstrap: ## AWS: apply the bootstrap stack (state bucket, GitHub OIDC roles); needs AWS_PROFILE and TF_VAR_account_id
+	infra/terraform/bootstrap/bootstrap.sh
+
 .PHONY: lint
 lint: ## Run pre-commit hooks (incl. Terraform: fmt, validate, tflint, Checkov) and validate Kubernetes manifests
 	@for t in pre-commit terraform tflint helm kubeconform; do \

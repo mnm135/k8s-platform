@@ -7,4 +7,11 @@ terraform {
       version = "~> 6.75.0"
     }
   }
+
+  backend "s3" {
+    key          = "bootstrap/terraform.tfstate"
+    region       = "eu-north-1"
+    encrypt      = true
+    use_lockfile = true
+  }
 }
