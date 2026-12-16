@@ -7,6 +7,18 @@ config:
         size: 1Gi
   monitor:
     enabled: true
+  merge:
+    accounts:
+      orders-dev:
+        jetstream: enabled
+        users:
+          - user: orders-dev
+            password: << $ORDERS_DEV_PASSWORD >>
+      orders-prod:
+        jetstream: enabled
+        users:
+          - user: orders-prod
+            password: << $ORDERS_PROD_PASSWORD >>
 
 # Expose the monitoring port (8222) on the Service: KEDA reads the queue length from it.
 service:
@@ -15,6 +27,13 @@ service:
       enabled: true
 
 container:
+  env:
+    ORDERS_DEV_PASSWORD:
+      valueFrom:
+        secretKeyRef: { name: nats-orders-dev, key: password }
+    ORDERS_PROD_PASSWORD:
+      valueFrom:
+        secretKeyRef: { name: nats-orders-prod, key: password }
   merge:
     resources:
       requests: { cpu: 50m, memory: 64Mi }

@@ -1,9 +1,5 @@
 image:
   tag: "sha-d631ca8"
 
-# Until the NATS server has accounts
-nats:
-  account: "$G"
-
 route:
   hostname: orders.platform.localhost
