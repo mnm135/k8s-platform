@@ -46,6 +46,10 @@ const (
 		updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`
 )
 
+var consumerConfig = jetstream.ConsumerConfig{
+	Durable: consumer, AckPolicy: jetstream.AckExplicitPolicy, AckWait: 30 * time.Second,
+}
+
 var (
 	httpRequests = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "http_requests_total", Help: "HTTP requests by handler and status code.",
@@ -179,6 +183,10 @@ func setup(ctx context.Context, db *pgxpool.Pool, js jetstream.JetStream) error 
 		Name: streamName, Subjects: []string{streamName + ".>"},
 		Retention: jetstream.WorkQueuePolicy, Storage: jetstream.FileStorage,
 	})
+	if err != nil {
+		return err
+	}
+	_, err = js.CreateOrUpdateConsumer(ctx, streamName, consumerConfig)
 	return err
 }
 
@@ -231,9 +239,7 @@ func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, js jetstream.JetStream) {
 }
 
 func startWorker(ctx context.Context, db *pgxpool.Pool, js jetstream.JetStream) (jetstream.ConsumeContext, error) {
-	cons, err := js.CreateOrUpdateConsumer(ctx, streamName, jetstream.ConsumerConfig{
-		Durable: consumer, AckPolicy: jetstream.AckExplicitPolicy, AckWait: 30 * time.Second,
-	})
+	cons, err := js.Consumer(ctx, streamName, consumer)
 	if err != nil {
 		return nil, err
 	}
