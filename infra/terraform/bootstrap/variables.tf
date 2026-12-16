@@ -25,10 +25,20 @@ variable "owner" {
   default     = "platform"
 }
 
-variable "github_repository" {
-  description = "GitHub repository (owner/name) whose workflows may assume the CI roles."
+variable "github_oidc_subject_prefix" {
+  description = <<-EOT
+    Start of the OIDC sub claim of this repository's workflows. The repository uses
+    immutable subject claims (owner and repository IDs next to the names), so a
+    repository deleted and recreated under the same name does not match. Read it with
+    `gh api repos/<owner>/<repo>/actions/oidc/customization/sub` (sub_claim_prefix).
+  EOT
   type        = string
-  default     = "mnm135/k8s-platform"
+  default     = "repo:mnm135@14141117/k8s-platform@1488690542"
+
+  validation {
+    condition     = can(regex("^repo:[^/]+@[0-9]+/[^/]+@[0-9]+$", var.github_oidc_subject_prefix))
+    error_message = "Use the immutable form repo:<owner>@<owner-id>/<repo>@<repo-id>."
+  }
 }
 
 variable "github_apply_environment" {

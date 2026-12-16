@@ -1,0 +1,219 @@
+name: terraform-stack
+
+on:
+  workflow_call:
+    inputs:
+      stack:
+        description: Directory under infra/terraform/ (for example foundation).
+        type: string
+        required: true
+      environment:
+        description: GitHub environment that guards apply (required reviewer, main only).
+        type: string
+        required: true
+    secrets:
+      AWS_ACCOUNT_ID:
+        description: Account the stack runs against; also part of the state bucket name.
+        required: true
+      TF_PLAN_PASSPHRASE:
+        description: Encrypts the saved plan, because artifacts of a public repository can be downloaded by anyone.
+        required: true
+
+permissions: {}
+
+env:
+  AWS_REGION: eu-north-1
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  PLAN_FILE: plan.tfplan
+  REDACT: s/\b[0-9]{12}\b/************/g
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    defaults:
+      run:
+        shell: bash
+        working-directory: infra/terraform/${{ inputs.stack }}
+    env:
+      TF_VAR_account_id: ${{ secrets.AWS_ACCOUNT_ID }}
+    outputs:
+      changes: ${{ steps.plan.outputs.changes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Terraform version from infra/terraform/.terraform-version
+        working-directory: infra/terraform
+        run: echo "TERRAFORM_VERSION=$(cat .terraform-version)" >> "$GITHUB_ENV"
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - name: AWS credentials (plan role)
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/github-terraform-plan
+          role-session-name: gha-plan-${{ inputs.stack }}-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: terraform init
+        run: terraform init -lockfile=readonly -backend-config="bucket=k8s-platform-tfstate-${TF_VAR_account_id}"
+      - name: terraform validate
+        run: terraform validate -no-color
+      - name: terraform plan
+        id: plan
+        run: |
+          set +e
+          terraform plan -no-color -lock-timeout=5m -detailed-exitcode -out="$PLAN_FILE" >plan.raw 2>&1
+          code=$?
+          set -e
+          sed -E "$REDACT" plan.raw >plan.txt
+          rm plan.raw
+          cat plan.txt
+          case "$code" in
+            0) changes=false; summary="No changes." ;;
+            2) changes=true; summary=$(grep -m1 -E '^(Plan:|Changes to Outputs:)' plan.txt || true) ;;
+            *) changes=false; summary="terraform plan failed (exit code ${code})." ;;
+          esac
+          {
+            echo "exitcode=${code}"
+            echo "changes=${changes}"
+            echo "summary=${summary}"
+          } >>"$GITHUB_OUTPUT"
+      - name: Plan in the job summary
+        env:
+          STACK: ${{ inputs.stack }}
+          SUMMARY: ${{ steps.plan.outputs.summary }}
+        run: |
+          {
+            echo "### Terraform plan: \`${STACK}\`"
+            echo
+            echo "**${SUMMARY}**"
+            echo
+            echo '<details><summary>Plan output</summary>'
+            echo
+            echo '```'
+            cat plan.txt
+            echo '```'
+            echo '</details>'
+          } >>"$GITHUB_STEP_SUMMARY"
+      - name: Plan as a pull request comment
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STACK: ${{ inputs.stack }}
+          SUMMARY: ${{ steps.plan.outputs.summary }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          marker="<!-- terraform-plan:${STACK} -->"
+          limit=60000
+          {
+            echo "$marker"
+            echo "### Terraform plan: \`${STACK}\`"
+            echo
+            echo "**${SUMMARY}**"
+            echo
+            echo "Commit ${HEAD_SHA:0:7}, [workflow run](${RUN_URL}). Apply runs after merge to \`main\`, with approval."
+            echo
+            echo '<details><summary>Plan output</summary>'
+            echo
+            echo '```'
+            if [ "$(wc -c <plan.txt)" -gt "$limit" ]; then
+              head -c "$limit" plan.txt
+              echo
+              echo "... truncated, the full plan is in the workflow run."
+            else
+              cat plan.txt
+            fi
+            echo '```'
+            echo '</details>'
+          } >comment.md
+          # Update the comment from the previous push instead of adding a new one.
+          id=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"${marker}\"))) | .id" | tail -1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${id}" -F body=@comment.md >/dev/null
+          else
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" -F body=@comment.md >/dev/null
+          fi
+      - name: Fail if the plan failed
+        if: steps.plan.outputs.exitcode != '0' && steps.plan.outputs.exitcode != '2'
+        run: exit 1
+      - name: Encrypt the plan
+        if: github.event_name != 'pull_request' && steps.plan.outputs.changes == 'true'
+        env:
+          TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
+        run: |
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+            --symmetric --cipher-algo AES256 --output "${PLAN_FILE}.gpg" "$PLAN_FILE" <<<"$TF_PLAN_PASSPHRASE"
+      - name: Upload the plan
+        if: github.event_name != 'pull_request' && steps.plan.outputs.changes == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plan-${{ inputs.stack }}
+          path: infra/terraform/${{ inputs.stack }}/${{ env.PLAN_FILE }}.gpg
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  apply:
+    name: apply
+    needs: plan
+    if: >-
+      needs.plan.outputs.changes == 'true'
+      && github.ref == 'refs/heads/main'
+      && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+        working-directory: infra/terraform/${{ inputs.stack }}
+    env:
+      TF_VAR_account_id: ${{ secrets.AWS_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Terraform version from infra/terraform/.terraform-version
+        working-directory: infra/terraform
+        run: echo "TERRAFORM_VERSION=$(cat .terraform-version)" >> "$GITHUB_ENV"
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - name: AWS credentials (apply role)
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/github-terraform-apply
+          role-session-name: gha-apply-${{ inputs.stack }}-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: terraform init
+        run: terraform init -lockfile=readonly -backend-config="bucket=k8s-platform-tfstate-${TF_VAR_account_id}"
+      - name: Download the plan
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plan-${{ inputs.stack }}
+          path: infra/terraform/${{ inputs.stack }}
+      - name: Decrypt the plan
+        env:
+          TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
+        run: |
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+            --output "$PLAN_FILE" --decrypt "${PLAN_FILE}.gpg" <<<"$TF_PLAN_PASSPHRASE"
+      - name: terraform apply
+        run: terraform apply -no-color -lock-timeout=5m "$PLAN_FILE" 2>&1 | sed -E "$REDACT"
