@@ -1,0 +1,186 @@
+name: promote
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: promote-orders-prod
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}/orders
+  CHART_REPO: ghcr.io/${{ github.repository }}/charts
+  SOURCE_ENV: dev
+  TARGET_ENV: prod
+  PROMOTE_BRANCH: release/orders-prod
+
+jobs:
+  promote:
+    name: promote dev to prod (pull request)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # find the CI run that built the image
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # changelog between the two releases
+          persist-credentials: false
+
+      - name: Read both environments
+        id: read
+        run: |
+          image_tag() { awk '/^image:/ {in_image=1; next} /^[^ ]/ {in_image=0} in_image && /^  tag:/ {gsub(/"/, "", $2); print $2}' "$1"; }
+          chart_version() { awk '/^chartVersion:/ {gsub(/"/, "", $2); print $2}' "$1"; }
+          release=()
+          for role in source target; do
+            [ "$role" = source ] && env=$SOURCE_ENV || env=$TARGET_ENV
+            dir="gitops/envs/${env}/orders"
+            tag=$(image_tag "${dir}/values.yaml")
+            chart=$(chart_version "${dir}/config.yaml")
+            [[ "$tag" =~ ^sha-[0-9a-f]{7,40}$ ]] || { echo "::error file=${dir}/values.yaml::unexpected image.tag '${tag}'"; exit 1; }
+            [[ "$chart" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error file=${dir}/config.yaml::unexpected chartVersion '${chart}'"; exit 1; }
+            echo "${env}: image ${tag}, chart ${chart}"
+            echo "${role}_tag=${tag}" >> "$GITHUB_OUTPUT"
+            echo "${role}_chart=${chart}" >> "$GITHUB_OUTPUT"
+            release+=("${tag} (chart ${chart})")
+          done
+          if [ "${release[0]}" = "${release[1]}" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "${TARGET_ENV} already runs the ${SOURCE_ENV} release, ${release[0]}; nothing to promote." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Resolve the artifacts in GHCR
+        if: steps.read.outputs.changed == 'true'
+        id: artifacts
+        env:
+          TAG: ${{ steps.read.outputs.source_tag }}
+          CHART: ${{ steps.read.outputs.source_chart }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Fails when the tag or the version is missing, so prod never points at nothing.
+          digest_of() { docker buildx imagetools inspect "$1" --format '{{json .Manifest.Digest}}' 2>/dev/null | tr -d '"'; }
+          digest=$(digest_of "${IMAGE}:${TAG}") || { echo "::error::${IMAGE}:${TAG} not found in GHCR"; exit 1; }
+          chart_digest=$(digest_of "${CHART_REPO}/orders:${CHART}") || { echo "::error::${CHART_REPO}/orders:${CHART} not found in GHCR"; exit 1; }
+          revision=$(docker buildx imagetools inspect "${IMAGE}:${TAG}" --format '{{json .Image}}' \
+            | jq -r '(if has("config") then . else [.[]][0] end).config.Labels["org.opencontainers.image.revision"] // empty')
+          run_url=""
+          if [ -n "$revision" ]; then
+            run_url=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yaml --commit "$revision" \
+              --event push --status success --limit 1 --json url --jq '.[0].url // empty')
+          fi
+          echo "${IMAGE}:${TAG}@${digest} (built from ${revision:-unknown}, run ${run_url:-unknown})"
+          echo "${CHART_REPO}/orders:${CHART}@${chart_digest}"
+          {
+            echo "digest=${digest}"
+            echo "chart_digest=${chart_digest}"
+            echo "revision=${revision}"
+            echo "run_url=${run_url}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Point prod at the dev release
+        if: steps.read.outputs.changed == 'true'
+        env:
+          TAG: ${{ steps.read.outputs.source_tag }}
+          CHART: ${{ steps.read.outputs.source_chart }}
+        run: |
+          values="gitops/envs/${TARGET_ENV}/orders/values.yaml"
+          config="gitops/envs/${TARGET_ENV}/orders/config.yaml"
+          sed -i -E "/^image:/,/^[^ ]/ s/^(  tag: ).*/\1\"${TAG}\"/" "$values"
+          grep -qx "  tag: \"${TAG}\"" "$values" || { echo "image.tag not set in $values"; exit 1; }
+          sed -i -E "s/^(chartVersion: ).*/\1\"${CHART}\"/" "$config"
+          grep -qx "chartVersion: \"${CHART}\"" "$config" || { echo "chartVersion not set in $config"; exit 1; }
+          git diff
+
+      - name: Pull request description
+        if: steps.read.outputs.changed == 'true'
+        env:
+          FROM_TAG: ${{ steps.read.outputs.target_tag }}
+          TO_TAG: ${{ steps.read.outputs.source_tag }}
+          FROM_CHART: ${{ steps.read.outputs.target_chart }}
+          TO_CHART: ${{ steps.read.outputs.source_chart }}
+          DIGEST: ${{ steps.artifacts.outputs.digest }}
+          CHART_DIGEST: ${{ steps.artifacts.outputs.chart_digest }}
+          REVISION: ${{ steps.artifacts.outputs.revision }}
+          BUILD_RUN: ${{ steps.artifacts.outputs.run_url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # Commits between the two releases; a commit that set a chart version marks that version.
+          changes() {
+            local from=$1 to=$2 path=$3
+            if [ -z "$from" ] || [ -z "$to" ] || [ "$from" = "$to" ]; then echo "No changes."; return; fi
+            if ! git merge-base --is-ancestor "$from" "$to"; then
+              echo "The ${SOURCE_ENV} release is not newer than ${TARGET_ENV} (rollback?):"
+              git log --format='- %h %s' "${to}..${from}" -- "$path"; return
+            fi
+            git log --format='- %h %s' "${from}..${to}" -- "$path"
+          }
+          chart_commit() { git log --reverse --format=%h -S"version: $1" -- charts/orders/Chart.yaml | head -1; }
+          {
+            echo "Promotes the release that runs in \`${SOURCE_ENV}\` to \`${TARGET_ENV}\`. Nothing is rebuilt."
+            echo
+            echo "| | ${TARGET_ENV} now | after merge |"
+            echo "|---|---|---|"
+            echo "| Image | \`${FROM_TAG}\` | \`${TO_TAG}\` |"
+            echo "| Chart | \`${FROM_CHART}\` | \`${TO_CHART}\` |"
+            echo
+            echo "- Image: \`${IMAGE}:${TO_TAG}@${DIGEST}\`"
+            echo "- Chart: \`oci://${CHART_REPO}/orders:${TO_CHART}@${CHART_DIGEST}\`"
+            echo "- Built by: ${BUILD_RUN:-unknown run} (commit ${REVISION:-unknown})"
+            echo "- Opened by: ${RUN_URL}"
+            echo
+            echo "### App changes (\`apps/orders\`)"
+            changes "${FROM_TAG#sha-}" "${TO_TAG#sha-}" apps/orders
+            echo
+            echo "### Chart changes (\`charts/orders\`)"
+            changes "$(chart_commit "$FROM_CHART")" "$(chart_commit "$TO_CHART")" charts/orders
+            echo
+            echo "Merging deploys to \`orders-${TARGET_ENV}\` (Argo CD, rolling update)."
+            echo "Roll back with \`git revert\` of the promotion commit."
+          } > "${RUNNER_TEMP}/pr-body.md"
+          cat "${RUNNER_TEMP}/pr-body.md"
+
+      - name: Release bot token
+        if: steps.read.outputs.changed == 'true'
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open or update the pull request
+        if: steps.read.outputs.changed == 'true'
+        id: pr
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          sign-commits: true
+          branch: ${{ env.PROMOTE_BRANCH }}
+          delete-branch: true
+          add-paths: |
+            gitops/envs/${{ env.TARGET_ENV }}/orders/values.yaml
+            gitops/envs/${{ env.TARGET_ENV }}/orders/config.yaml
+          commit-message: "promote orders ${{ steps.read.outputs.source_tag }} (chart ${{ steps.read.outputs.source_chart }}) to ${{ env.TARGET_ENV }}"
+          title: "promote orders ${{ steps.read.outputs.source_tag }} (chart ${{ steps.read.outputs.source_chart }}) to ${{ env.TARGET_ENV }}"
+          body-path: ${{ runner.temp }}/pr-body.md
+          assignees: ${{ github.actor }}
+
+      - name: Summary
+        if: steps.read.outputs.changed == 'true'
+        env:
+          PR_URL: ${{ steps.pr.outputs.pull-request-url }}
+          PR_OPERATION: ${{ steps.pr.outputs.pull-request-operation }}
+        run: |
+          if [ -n "$PR_URL" ]; then
+            echo "Pull request ${PR_OPERATION:-unchanged}: ${PR_URL}" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::no pull request was opened"; exit 1
+          fi

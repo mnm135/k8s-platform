@@ -310,8 +310,7 @@ jobs:
             - Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
             Merges automatically once the required checks pass; Argo CD then syncs `orders-dev`.
-            To promote to production, open a pull request that copies `image.tag` and
-            `chartVersion` from `gitops/envs/dev/orders/` to `gitops/envs/prod/orders/`.
+            To promote to production, run the `promote` workflow once dev is verified.
       - name: Enable auto-merge
         if: steps.pr.outputs.pull-request-number != ''
         env:
