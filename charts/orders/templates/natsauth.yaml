@@ -1,0 +1,54 @@
+{{- with .Values.nats.auth }}
+{{- if .enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $.Release.Name }}-nats
+  labels:
+    {{- include "orders.labels" $ | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+automountServiceAccountToken: false
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: {{ $.Release.Name }}-nats
+  labels:
+    {{- include "orders.labels" $ | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: {{ .remoteNamespace }}
+      server:
+        url: https://kubernetes.default.svc
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+      auth:
+        serviceAccount:
+          name: {{ $.Release.Name }}-nats
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ $.Release.Name }}-nats
+  labels:
+    {{- include "orders.labels" $ | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshInterval: {{ .refreshInterval }}
+  secretStoreRef:
+    kind: SecretStore
+    name: {{ $.Release.Name }}-nats
+  target:
+    name: {{ $.Release.Name }}-nats
+  dataFrom:
+    - extract:
+        key: {{ .remoteSecret | default (printf "nats-%s" $.Release.Namespace) }}
+{{- end }}
+{{- end }}

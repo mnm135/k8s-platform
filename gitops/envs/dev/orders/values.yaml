@@ -1,6 +1,10 @@
 image:
   tag: "sha-fd98c65"
 
+# Until the NATS server has accounts
+nats:
+  account: "$G"
+
 api:
   replicas: 1
   autoscaling:

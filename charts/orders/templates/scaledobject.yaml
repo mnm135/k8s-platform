@@ -22,8 +22,7 @@ spec:
     - type: nats-jetstream
       metadata:
         natsServerMonitoringEndpoint: {{ .natsMonitoringEndpoint | quote }}
-        # $G is the default account of a NATS server without authentication.
-        account: "$G"
+        account: {{ include "orders.natsAccount" $ | quote }}
         stream: {{ include "orders.natsStream" $ }}
         consumer: worker
         lagThreshold: {{ .lagThreshold | quote }}

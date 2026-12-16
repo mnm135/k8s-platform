@@ -19,6 +19,9 @@ spec:
     - repoURL: https://github.com/mnm135/k8s-platform.git
       targetRevision: main
       ref: values
+    - repoURL: https://github.com/mnm135/k8s-platform.git
+      targetRevision: main
+      path: gitops/platform/nats/auth
   destination:
     server: https://kubernetes.default.svc
     namespace: nats

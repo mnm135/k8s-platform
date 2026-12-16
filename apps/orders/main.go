@@ -83,7 +83,7 @@ func run(ctx context.Context) error {
 	}
 	defer db.Close()
 
-	nc, err := nats.Connect(env("NATS_URL", nats.DefaultURL), nats.RetryOnFailedConnect(true), nats.MaxReconnects(-1))
+	nc, err := nats.Connect(env("NATS_URL", nats.DefaultURL), natsOptions()...)
 	if err != nil {
 		return err
 	}
@@ -150,6 +150,14 @@ func run(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+func natsOptions() []nats.Option {
+	opts := []nats.Option{nats.RetryOnFailedConnect(true), nats.MaxReconnects(-1)}
+	if user := os.Getenv("NATS_USER"); user != "" {
+		opts = append(opts, nats.UserInfo(user, os.Getenv("NATS_PASSWORD")))
+	}
+	return opts
 }
 
 func setup(ctx context.Context, db *pgxpool.Pool, js jetstream.JetStream) error {

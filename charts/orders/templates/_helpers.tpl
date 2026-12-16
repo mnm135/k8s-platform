@@ -21,3 +21,8 @@ app.kubernetes.io/component: {{ .component }}
 {{- define "orders.natsStream" -}}
 {{ .Values.nats.stream | default .Release.Namespace }}
 {{- end }}
+
+{{/* NATS account of this release; defaults to the namespace, one account per environment. */}}
+{{- define "orders.natsAccount" -}}
+{{ .Values.nats.account | default .Release.Namespace }}
+{{- end }}

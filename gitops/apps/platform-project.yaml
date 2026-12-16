@@ -13,6 +13,7 @@ spec:
     - https://github.com/mnm135/k8s-platform.git
     - https://argoproj.github.io/argo-helm
     - https://charts.jetstack.io
+    - https://charts.external-secrets.io
     - docker.io/envoyproxy
     - https://cloudnative-pg.github.io/charts
     - https://nats-io.github.io/k8s/helm/charts/
