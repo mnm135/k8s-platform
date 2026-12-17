@@ -24,3 +24,30 @@ variable "owner" {
   type        = string
   default     = "platform"
 }
+
+variable "workloads_prod_account_id" {
+  description = "ID of the existing account (project aws-k8s-platform) adopted as workloads-prod. Not committed."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.workloads_prod_account_id))
+    error_message = "workloads_prod_account_id must be a 12-digit AWS account ID."
+  }
+}
+
+variable "workloads_account_emails" {
+  description = "Root e-mail address of each workloads account. Only used when an account is created (dev); prod is imported. Not committed."
+  type = object({
+    dev  = string
+    prod = string
+  })
+  sensitive = true
+
+  validation {
+    condition = (
+      lower(trimspace(var.workloads_account_emails.dev)) !=
+      lower(trimspace(var.workloads_account_emails.prod))
+    )
+    error_message = "workloads_account_emails: dev and prod need different e-mail addresses."
+  }
+}

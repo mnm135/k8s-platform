@@ -18,6 +18,9 @@ on:
       TF_PLAN_PASSPHRASE:
         description: Encrypts the saved plan, because artifacts of a public repository can be downloaded by anyone.
         required: true
+      TF_VARS_JSON:
+        description: Extra input variables of the stack as a JSON object (account IDs, e-mail addresses), written to a git-ignored tfvars file for plan.
+        required: false
 
 permissions: {}
 
@@ -26,7 +29,7 @@ env:
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
   PLAN_FILE: plan.tfplan
-  REDACT: s/\b[0-9]{12}\b/************/g
+  SANITIZE: ${{ github.workspace }}/.github/scripts/terraform/sanitize.sh
 
 jobs:
   plan:
@@ -67,20 +70,31 @@ jobs:
         run: terraform init -lockfile=readonly -backend-config="bucket=k8s-platform-tfstate-${TF_VAR_account_id}"
       - name: terraform validate
         run: terraform validate -no-color
+      - name: Extra variables from the TF_VARS_JSON secret
+        env:
+          TF_VARS_JSON: ${{ secrets.TF_VARS_JSON }}
+        run: |
+          if [ -n "$TF_VARS_JSON" ]; then
+            umask 077
+            jq -e 'type == "object"' <<<"$TF_VARS_JSON" >/dev/null || { echo "::error::TF_VARS_JSON is not a JSON object"; exit 1; }
+            printf '%s' "$TF_VARS_JSON" >secrets.auto.tfvars.json
+          fi
       - name: terraform plan
         id: plan
+        env:
+          STACK: ${{ inputs.stack }}
         run: |
           set +e
           terraform plan -no-color -lock-timeout=5m -detailed-exitcode -out="$PLAN_FILE" >plan.raw 2>&1
           code=$?
           set -e
-          sed -E "$REDACT" plan.raw >plan.txt
-          rm plan.raw
-          cat plan.txt
+          # plan.raw stays on the runner and leaves it only encrypted (see below).
+          bash "$SANITIZE" plan <plan.raw >plan.public.txt
+          cat plan.public.txt
           case "$code" in
             0) changes=false; summary="No changes." ;;
-            2) changes=true; summary=$(grep -m1 -E '^(Plan:|Changes to Outputs:)' plan.txt || true) ;;
-            *) changes=false; summary="terraform plan failed (exit code ${code})." ;;
+            2) changes=true; summary=$(grep -m1 -E '^(Plan:|Changes to Outputs:)' plan.public.txt || true) ;;
+            *) changes=false; summary="terraform plan failed (exit code ${code}); the full output is the encrypted artifact plan-text-${STACK}." ;;
           esac
           {
             echo "exitcode=${code}"
@@ -97,12 +111,14 @@ jobs:
             echo
             echo "**${SUMMARY}**"
             echo
-            echo '<details><summary>Plan output</summary>'
+            echo '<details><summary>Planned operations</summary>'
             echo
             echo '```'
-            cat plan.txt
+            cat plan.public.txt
             echo '```'
             echo '</details>'
+            echo
+            echo "The full plan is the encrypted artifact \`plan-text-${STACK}\` (README, Pipeline)."
           } >>"$GITHUB_STEP_SUMMARY"
       - name: Plan as a pull request comment
         if: github.event_name == 'pull_request'
@@ -123,16 +139,17 @@ jobs:
             echo "**${SUMMARY}**"
             echo
             echo "Commit ${HEAD_SHA:0:7}, [workflow run](${RUN_URL}). Apply runs after merge to \`main\`, with approval."
+            echo "Only the planned operations are shown; the full plan is the encrypted artifact \`plan-text-${STACK}\` of the run."
             echo
-            echo '<details><summary>Plan output</summary>'
+            echo '<details><summary>Planned operations</summary>'
             echo
             echo '```'
-            if [ "$(wc -c <plan.txt)" -gt "$limit" ]; then
-              head -c "$limit" plan.txt
+            if [ "$(wc -c <plan.public.txt)" -gt "$limit" ]; then
+              head -c "$limit" plan.public.txt
               echo
-              echo "... truncated, the full plan is in the workflow run."
+              echo "... truncated."
             else
-              cat plan.txt
+              cat plan.public.txt
             fi
             echo '```'
             echo '</details>'
@@ -145,6 +162,23 @@ jobs:
           else
             gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" -F body=@comment.md >/dev/null
           fi
+      - name: Encrypt the full plan output
+        if: ${{ !cancelled() && steps.plan.outputs.exitcode != '' }}
+        env:
+          TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
+        run: |
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+            --symmetric --cipher-algo AES256 --output plan.txt.gpg plan.raw <<<"$TF_PLAN_PASSPHRASE"
+          rm plan.raw
+      - name: Upload the full plan output
+        if: ${{ !cancelled() && steps.plan.outputs.exitcode != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plan-text-${{ inputs.stack }}
+          path: infra/terraform/${{ inputs.stack }}/plan.txt.gpg
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
       - name: Fail if the plan failed
         if: steps.plan.outputs.exitcode != '0' && steps.plan.outputs.exitcode != '2'
         run: exit 1
@@ -216,4 +250,49 @@ jobs:
           gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
             --output "$PLAN_FILE" --decrypt "${PLAN_FILE}.gpg" <<<"$TF_PLAN_PASSPHRASE"
       - name: terraform apply
-        run: terraform apply -no-color -lock-timeout=5m "$PLAN_FILE" 2>&1 | sed -E "$REDACT"
+        id: apply
+        env:
+          STACK: ${{ inputs.stack }}
+        run: |
+          # apply.raw stays on the runner and leaves it only encrypted (see below);
+          # the log shows the allowed progress lines as they come.
+          # tee -p keeps writing apply.raw when the filter stops reading: without it
+          # a failed filter would end tee and then terraform itself with SIGPIPE, in
+          # the middle of an apply.
+          set +e
+          terraform apply -no-color -lock-timeout=5m "$PLAN_FILE" 2>&1 \
+            | tee -p apply.raw \
+            | bash "$SANITIZE" apply
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          tf_code=${statuses[0]} tee_code=${statuses[1]} filter_code=${statuses[2]}
+          echo "exitcode=${tf_code}" >>"$GITHUB_OUTPUT"
+          if [ "$tf_code" -ne 0 ]; then
+            echo "::error::terraform apply failed (exit code ${tf_code}); the full log is the encrypted artifact apply-log-${STACK}."
+          fi
+          if [ "$tee_code" -ne 0 ] || [ "$filter_code" -ne 0 ]; then
+            # Terraform may have applied everything; only the log handling failed.
+            echo "::error::Capturing (tee ${tee_code}) or filtering (${filter_code}) the apply output failed; terraform exited with ${tf_code}. Check the state with a new plan before running the apply again."
+            exit 1
+          fi
+      - name: Encrypt the full apply log
+        if: ${{ !cancelled() && steps.apply.outputs.exitcode != '' }}
+        env:
+          TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
+        run: |
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+            --symmetric --cipher-algo AES256 --output apply.log.gpg apply.raw <<<"$TF_PLAN_PASSPHRASE"
+          rm apply.raw
+      - name: Upload the full apply log
+        if: ${{ !cancelled() && steps.apply.outputs.exitcode != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apply-log-${{ inputs.stack }}
+          path: infra/terraform/${{ inputs.stack }}/apply.log.gpg
+          if-no-files-found: error
+          # Longer than the plan: the log is what a postmortem of a failed apply needs.
+          retention-days: 7
+          overwrite: true
+      - name: Fail if the apply failed
+        if: steps.apply.outputs.exitcode != '0'
+        run: exit 1

@@ -24,11 +24,11 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      actions: read # find the CI run that built the image
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # changelog between the two releases
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Read both environments

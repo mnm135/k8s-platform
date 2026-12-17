@@ -6,7 +6,8 @@ provider "aws" {
   default_tags {
     tags = {
       project    = "k8s-platform"
-      stack      = "workloads/services"
+      env        = "prod"
+      stack      = "envs/prod/services"
       owner      = var.owner
       managed-by = "terraform"
       repository = "github.com/mnm135/k8s-platform"

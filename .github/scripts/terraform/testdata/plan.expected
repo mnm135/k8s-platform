@@ -1,0 +1,7 @@
+  # aws_organizations_account.workloads["dev"] will be created
+  # aws_organizations_account.workloads["prod"] will be updated in-place
+  # (imported from "************")
+  # aws_organizations_organization.this will be imported
+  # aws_example.by_key["<e-mail>"] will be created
+Plan: 2 to import, 1 to add, 1 to change, 0 to destroy.
+Changes to Outputs:

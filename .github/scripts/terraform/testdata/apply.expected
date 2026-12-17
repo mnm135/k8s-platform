@@ -1,0 +1,6 @@
+aws_organizations_organizational_unit.workloads: Creating...
+aws_organizations_account.workloads["prod"]: Modifying...
+aws_organizations_organizational_unit.workloads: Creation complete after 1s
+module.network.aws_vpc.this[0]: Still modifying... [10s elapsed]
+aws_organizations_account.workloads["prod"]: Modifications complete after 3s
+Apply complete! Resources: 1 imported, 1 added, 1 changed, 0 destroyed.

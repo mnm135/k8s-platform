@@ -1,5 +1,5 @@
 variable "account_id" {
-  description = "AWS account this stack may run against (workloads account). Set TF_VAR_account_id; not committed."
+  description = "AWS account this stack may run against (workloads-prod). Set TF_VAR_account_id; not committed."
   type        = string
 
   validation {
@@ -15,7 +15,7 @@ variable "region" {
 
   validation {
     condition     = contains(["eu-north-1", "us-east-1"], var.region)
-    error_message = "Only eu-north-1 and us-east-1 are allowed."
+    error_message = "Only eu-north-1 and us-east-1 are allowed (RegionFloor SCP, ADR 0019)."
   }
 }
 

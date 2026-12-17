@@ -1,0 +1,16 @@
+aws_organizations_organizational_unit.workloads: Creating...
+aws_organizations_account.workloads["prod"]: Modifying... [id=111111111111]
+aws_organizations_organizational_unit.workloads: Creation complete after 1s [id=ou-ab12-cdef3456]
+module.network.aws_vpc.this[0]: Still modifying... [id=vpc-0abc1234, 10s elapsed]
+aws_organizations_account.workloads["prod"]: Modifications complete after 3s [id=111111111111]
+note = "service: Creating internal-value-not-to-publish"
+Error: Importing internal-value-not-to-publish
+aws_example.x: Creating... internal-value-not-to-publish
+╷
+│ Error: creating account: internal-value-not-to-publish owner@example.com
+╵
+Apply complete! Resources: 1 imported, 1 added, 1 changed, 0 destroyed.
+
+Outputs:
+
+note = "internal-value-not-to-publish"

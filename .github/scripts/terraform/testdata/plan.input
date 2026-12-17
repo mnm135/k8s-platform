@@ -1,0 +1,34 @@
+aws_organizations_account.workloads["prod"]: Preparing import... [id=111111111111]
+
+Terraform will perform the following actions:
+
+  # aws_organizations_account.workloads["dev"] will be created
+  + resource "aws_organizations_account" "workloads" {
+      + email = (sensitive value)
+      + name  = "workloads-dev"
+    }
+
+  # aws_organizations_account.workloads["prod"] will be updated in-place
+  # (imported from "111111111111")
+  ~ resource "aws_organizations_account" "workloads" {
+        email = "owner@example.com"
+      ~ name  = "internal-value-not-to-publish" -> "workloads-prod"
+    }
+
+  # aws_organizations_organization.this will be imported
+    resource "aws_organizations_organization" "this" {
+        master_account_email = "owner+1@example.com"
+        master_account_id    = "222222222222"
+    }
+
+  # aws_example.by_key["dev@example.com"] will be created
+
+Plan: 2 to import, 1 to add, 1 to change, 0 to destroy.
+
+Changes to Outputs:
+  + workloads_account_ids = { prod = "111111111111" }
+
+╷
+│ Error: reading organization: internal-value-not-to-publish owner@example.com
+╵
+Warning: internal-value-not-to-publish

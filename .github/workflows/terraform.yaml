@@ -7,12 +7,14 @@ on:
       - infra/terraform/**
       - .github/workflows/terraform.yaml
       - .github/workflows/terraform-stack.yaml
+      - .github/scripts/terraform/**
   push:
     branches: [main]
     paths:
       - infra/terraform/**
       - .github/workflows/terraform.yaml
       - .github/workflows/terraform-stack.yaml
+      - .github/scripts/terraform/**
   workflow_dispatch:
 
 permissions: {}
@@ -36,3 +38,4 @@ jobs:
     secrets:
       AWS_ACCOUNT_ID: ${{ secrets.AWS_MANAGEMENT_ACCOUNT_ID }}
       TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
+      TF_VARS_JSON: ${{ secrets.FOUNDATION_TF_VARS }}

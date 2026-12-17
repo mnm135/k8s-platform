@@ -103,6 +103,8 @@ jobs:
         env:
           SKIP: gitleaks
           GITHUB_TOKEN: ${{ github.token }}
+      - name: make test-terraform-filters
+        run: make test-terraform-filters
       - name: Chart version bumped when the chart changed
         if: github.event_name != 'workflow_dispatch'
         env:

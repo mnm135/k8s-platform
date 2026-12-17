@@ -9,7 +9,7 @@ terraform {
   }
 
   backend "s3" {
-    key          = "workloads/eks/terraform.tfstate"
+    key          = "envs/dev/network/terraform.tfstate"
     region       = "eu-north-1"
     encrypt      = true
     use_lockfile = true
