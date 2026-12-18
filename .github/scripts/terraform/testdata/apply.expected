@@ -3,4 +3,7 @@ aws_organizations_account.workloads["prod"]: Modifying...
 aws_organizations_organizational_unit.workloads: Creation complete after 1s
 module.network.aws_vpc.this[0]: Still modifying... [10s elapsed]
 aws_organizations_account.workloads["prod"]: Modifications complete after 3s
+aws_ssoadmin_managed_policy_attachment.this["ReadOnlyAccess"]: Creation complete after 1s
+aws_ssoadmin_account_assignment.management_admins["user-0/ReadOnlyAccess"]: Still creating... [10s elapsed]
+aws_ssoadmin_account_assignment.management_admins["user-0/ReadOnlyAccess"]: Creation complete after 12s
 Apply complete! Resources: 1 imported, 1 added, 1 changed, 0 destroyed.

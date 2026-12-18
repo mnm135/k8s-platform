@@ -6,6 +6,7 @@ resource "aws_organizations_organization" "this" {
   aws_service_access_principals = [
     "account-access.amazonaws.com",
     "account.amazonaws.com",
+    "cloudtrail.amazonaws.com",
     "compute-optimizer.amazonaws.com",
     "cost-optimization-hub.bcm.amazonaws.com",
     "iam.amazonaws.com",
