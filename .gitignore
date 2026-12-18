@@ -13,6 +13,7 @@
 *.tfvars.json
 crash.log
 .terraform.lock.hcl.bak
+infra/terraform/modules/**/.terraform.lock.hcl
 
 # Secrets and local config
 .env
@@ -30,6 +31,7 @@ charts/*/Chart.lock.bak
 README.md
 docs/adr/
 docs/postmortems/
+docs/operations/
 
 # Local exports (CA certificate, kubeconfigs)
 .local/

@@ -39,3 +39,37 @@ jobs:
       AWS_ACCOUNT_ID: ${{ secrets.AWS_MANAGEMENT_ACCOUNT_ID }}
       TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
       TF_VARS_JSON: ${{ secrets.FOUNDATION_TF_VARS }}
+
+  dev-base:
+    name: envs/dev/base
+    needs: foundation
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/terraform-stack.yaml
+    with:
+      stack: envs/dev/base
+      environment: aws-dev
+    secrets:
+      AWS_ACCOUNT_ID: ${{ secrets.AWS_DEV_ACCOUNT_ID }}
+      STATE_ACCOUNT_ID: ${{ secrets.AWS_MANAGEMENT_ACCOUNT_ID }}
+      TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
+
+  prod-base:
+    name: envs/prod/base
+    needs: foundation
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/terraform-stack.yaml
+    with:
+      stack: envs/prod/base
+      environment: aws-prod
+    secrets:
+      AWS_ACCOUNT_ID: ${{ secrets.AWS_PROD_ACCOUNT_ID }}
+      STATE_ACCOUNT_ID: ${{ secrets.AWS_MANAGEMENT_ACCOUNT_ID }}
+      TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}

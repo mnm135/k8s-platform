@@ -14,8 +14,8 @@ variable "region" {
   default     = "eu-north-1"
 
   validation {
-    condition     = contains(["eu-north-1", "us-east-1"], var.region)
-    error_message = "Only eu-north-1 and us-east-1 are allowed (RegionFloor SCP, ADR 0019)."
+    condition     = var.region == "eu-north-1"
+    error_message = "Workloads accounts use eu-north-1; us-east-1 only allows global services (RegionFloor SCP)."
   }
 }
 

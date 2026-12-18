@@ -143,8 +143,16 @@ test-terraform-filters: ## Run the regression tests of the filter for published 
 	.github/scripts/terraform/test.sh
 
 .PHONY: aws-bootstrap
-aws-bootstrap: ## AWS: apply the bootstrap stack (state bucket, GitHub OIDC roles); needs AWS_PROFILE and TF_VAR_account_id
+aws-bootstrap: ## AWS: apply the bootstrap stack (state bucket, GitHub OIDC roles); needs AWS_PROFILE and TF_VAR_account_id; FIRST_RUN=true only before the bucket exists
 	infra/terraform/bootstrap/bootstrap.sh
+
+.PHONY: aws-bootstrap-member
+aws-bootstrap-member: ## AWS: access roles for foundation in a workloads account; ENV=dev|prod, MEMBER_PROFILE=<Identity Center profile>
+	@if [ -z "$(ENV)" ] || [ -z "$(MEMBER_PROFILE)" ]; then \
+	  echo "usage: make aws-bootstrap-member ENV=dev|prod MEMBER_PROFILE=<Identity Center profile with PlatformAdministrator>"; \
+	  exit 64; \
+	fi
+	MEMBER_PROFILE=$(MEMBER_PROFILE) infra/terraform/bootstrap/member/bootstrap-member.sh $(ENV)
 
 .PHONY: lint
 lint: ## Run pre-commit hooks (incl. Terraform: fmt, validate, tflint, Checkov) and validate Kubernetes manifests

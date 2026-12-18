@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       stack:
-        description: Directory under infra/terraform/ (for example foundation).
+        description: Directory under infra/terraform/ (for example foundation or envs/dev/base).
         type: string
         required: true
       environment:
@@ -13,8 +13,11 @@ on:
         required: true
     secrets:
       AWS_ACCOUNT_ID:
-        description: Account the stack runs against; also part of the state bucket name.
+        description: Account the stack runs against (its github-terraform-plan and github-terraform-apply roles).
         required: true
+      STATE_ACCOUNT_ID:
+        description: Account of the state bucket k8s-platform-tfstate-<id> (management). Defaults to AWS_ACCOUNT_ID.
+        required: false
       TF_PLAN_PASSPHRASE:
         description: Encrypts the saved plan, because artifacts of a public repository can be downloaded by anyone.
         required: true
@@ -46,12 +49,22 @@ jobs:
         working-directory: infra/terraform/${{ inputs.stack }}
     env:
       TF_VAR_account_id: ${{ secrets.AWS_ACCOUNT_ID }}
+      STATE_ACCOUNT_ID: ${{ secrets.STATE_ACCOUNT_ID || secrets.AWS_ACCOUNT_ID }}
     outputs:
       changes: ${{ steps.plan.outputs.changes }}
+      artifact: ${{ steps.artifact.outputs.suffix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Artifact name suffix (artifact names cannot contain a slash)
+        id: artifact
+        env:
+          STACK: ${{ inputs.stack }}
+        run: |
+          suffix="${STACK//\//-}"
+          echo "ARTIFACT=${suffix}" >>"$GITHUB_ENV"
+          echo "suffix=${suffix}" >>"$GITHUB_OUTPUT"
       - name: Terraform version from infra/terraform/.terraform-version
         working-directory: infra/terraform
         run: echo "TERRAFORM_VERSION=$(cat .terraform-version)" >> "$GITHUB_ENV"
@@ -63,11 +76,11 @@ jobs:
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/github-terraform-plan
-          role-session-name: gha-plan-${{ inputs.stack }}-${{ github.run_id }}
+          role-session-name: gha-plan-${{ env.ARTIFACT }}-${{ github.run_id }}
           aws-region: ${{ env.AWS_REGION }}
           mask-aws-account-id: true
       - name: terraform init
-        run: terraform init -lockfile=readonly -backend-config="bucket=k8s-platform-tfstate-${TF_VAR_account_id}"
+        run: terraform init -lockfile=readonly -backend-config="bucket=k8s-platform-tfstate-${STATE_ACCOUNT_ID}"
       - name: terraform validate
         run: terraform validate -no-color
       - name: Extra variables from the TF_VARS_JSON secret
@@ -94,7 +107,7 @@ jobs:
           case "$code" in
             0) changes=false; summary="No changes." ;;
             2) changes=true; summary=$(grep -m1 -E '^(Plan:|Changes to Outputs:)' plan.public.txt || true) ;;
-            *) changes=false; summary="terraform plan failed (exit code ${code}); the full output is the encrypted artifact plan-text-${STACK}." ;;
+            *) changes=false; summary="terraform plan failed (exit code ${code}); the full output is the encrypted artifact plan-text-${ARTIFACT}." ;;
           esac
           {
             echo "exitcode=${code}"
@@ -118,7 +131,7 @@ jobs:
             echo '```'
             echo '</details>'
             echo
-            echo "The full plan is the encrypted artifact \`plan-text-${STACK}\` (README, Pipeline)."
+            echo "The full plan is the encrypted artifact \`plan-text-${ARTIFACT}\` (README, Pipeline)."
           } >>"$GITHUB_STEP_SUMMARY"
       - name: Plan as a pull request comment
         if: github.event_name == 'pull_request'
@@ -139,7 +152,7 @@ jobs:
             echo "**${SUMMARY}**"
             echo
             echo "Commit ${HEAD_SHA:0:7}, [workflow run](${RUN_URL}). Apply runs after merge to \`main\`, with approval."
-            echo "Only the planned operations are shown; the full plan is the encrypted artifact \`plan-text-${STACK}\` of the run."
+            echo "Only the planned operations are shown; the full plan is the encrypted artifact \`plan-text-${ARTIFACT}\` of the run."
             echo
             echo '<details><summary>Planned operations</summary>'
             echo
@@ -174,7 +187,7 @@ jobs:
         if: ${{ !cancelled() && steps.plan.outputs.exitcode != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: plan-text-${{ inputs.stack }}
+          name: plan-text-${{ env.ARTIFACT }}
           path: infra/terraform/${{ inputs.stack }}/plan.txt.gpg
           if-no-files-found: error
           retention-days: 1
@@ -193,7 +206,7 @@ jobs:
         if: github.event_name != 'pull_request' && steps.plan.outputs.changes == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: plan-${{ inputs.stack }}
+          name: plan-${{ env.ARTIFACT }}
           path: infra/terraform/${{ inputs.stack }}/${{ env.PLAN_FILE }}.gpg
           if-no-files-found: error
           retention-days: 1
@@ -218,6 +231,8 @@ jobs:
         working-directory: infra/terraform/${{ inputs.stack }}
     env:
       TF_VAR_account_id: ${{ secrets.AWS_ACCOUNT_ID }}
+      STATE_ACCOUNT_ID: ${{ secrets.STATE_ACCOUNT_ID || secrets.AWS_ACCOUNT_ID }}
+      ARTIFACT: ${{ needs.plan.outputs.artifact }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -233,15 +248,15 @@ jobs:
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/github-terraform-apply
-          role-session-name: gha-apply-${{ inputs.stack }}-${{ github.run_id }}
+          role-session-name: gha-apply-${{ env.ARTIFACT }}-${{ github.run_id }}
           aws-region: ${{ env.AWS_REGION }}
           mask-aws-account-id: true
       - name: terraform init
-        run: terraform init -lockfile=readonly -backend-config="bucket=k8s-platform-tfstate-${TF_VAR_account_id}"
+        run: terraform init -lockfile=readonly -backend-config="bucket=k8s-platform-tfstate-${STATE_ACCOUNT_ID}"
       - name: Download the plan
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: plan-${{ inputs.stack }}
+          name: plan-${{ env.ARTIFACT }}
           path: infra/terraform/${{ inputs.stack }}
       - name: Decrypt the plan
         env:
@@ -268,7 +283,7 @@ jobs:
           tf_code=${statuses[0]} tee_code=${statuses[1]} filter_code=${statuses[2]}
           echo "exitcode=${tf_code}" >>"$GITHUB_OUTPUT"
           if [ "$tf_code" -ne 0 ]; then
-            echo "::error::terraform apply failed (exit code ${tf_code}); the full log is the encrypted artifact apply-log-${STACK}."
+            echo "::error::terraform apply failed (exit code ${tf_code}); the full log is the encrypted artifact apply-log-${ARTIFACT}."
           fi
           if [ "$tee_code" -ne 0 ] || [ "$filter_code" -ne 0 ]; then
             # Terraform may have applied everything; only the log handling failed.
@@ -287,10 +302,9 @@ jobs:
         if: ${{ !cancelled() && steps.apply.outputs.exitcode != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: apply-log-${{ inputs.stack }}
+          name: apply-log-${{ env.ARTIFACT }}
           path: infra/terraform/${{ inputs.stack }}/apply.log.gpg
           if-no-files-found: error
-          # Longer than the plan: the log is what a postmortem of a failed apply needs.
           retention-days: 7
           overwrite: true
       - name: Fail if the apply failed

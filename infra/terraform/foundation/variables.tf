@@ -120,3 +120,14 @@ variable "trail_retention_days" {
   type        = number
   default     = 365
 }
+
+variable "github_oidc_subject_prefix" {
+  description = "Start of the OIDC sub claim of this repository's workflows (immutable form, same value as in the bootstrap stack)."
+  type        = string
+  default     = "repo:mnm135@14141117/k8s-platform@1488690542"
+
+  validation {
+    condition     = can(regex("^repo:[^/]+@[0-9]+/[^/]+@[0-9]+$", var.github_oidc_subject_prefix))
+    error_message = "Use the immutable form repo:<owner>@<owner-id>/<repo>@<repo-id>."
+  }
+}

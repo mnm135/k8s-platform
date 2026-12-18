@@ -28,3 +28,43 @@ provider "aws" {
     tags = local.default_tags
   }
 }
+
+locals {
+  workloads_account_ids = {
+    dev  = aws_organizations_account.workloads["dev"].id
+    prod = var.workloads_prod_account_id
+  }
+  workloads_role_name = terraform.applying ? "OrganizationAccountAccessRole" : "terraform-foundation-read"
+}
+
+provider "aws" {
+  alias  = "dev"
+  region = var.region
+
+  allowed_account_ids = [local.workloads_account_ids.dev]
+
+  assume_role {
+    role_arn     = "arn:aws:iam::${local.workloads_account_ids.dev}:role/${local.workloads_role_name}"
+    session_name = "foundation-${terraform.applying ? "apply" : "plan"}"
+  }
+
+  default_tags {
+    tags = merge(local.default_tags, { env = "dev" })
+  }
+}
+
+provider "aws" {
+  alias  = "prod"
+  region = var.region
+
+  allowed_account_ids = [local.workloads_account_ids.prod]
+
+  assume_role {
+    role_arn     = "arn:aws:iam::${local.workloads_account_ids.prod}:role/${local.workloads_role_name}"
+    session_name = "foundation-${terraform.applying ? "apply" : "plan"}"
+  }
+
+  default_tags {
+    tags = merge(local.default_tags, { env = "prod" })
+  }
+}
