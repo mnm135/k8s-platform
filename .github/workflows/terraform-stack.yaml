@@ -11,6 +11,10 @@ on:
         description: GitHub environment that guards apply (required reviewer, main only).
         type: string
         required: true
+      apply:
+        description: false for stacks that cost money by the hour. They get a plan only and are applied with make aws-up.
+        type: boolean
+        default: true
     secrets:
       AWS_ACCOUNT_ID:
         description: Account the stack runs against (its github-terraform-plan and github-terraform-apply roles).
@@ -142,6 +146,10 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          APPLY_NOTE: >-
+            ${{ inputs.apply
+            && 'Apply runs after merge to `main`, with approval.'
+            || 'Plan only: this stack is billed by the hour and is applied with `make aws-up`, not by a merge.' }}
         run: |
           marker="<!-- terraform-plan:${STACK} -->"
           limit=60000
@@ -151,7 +159,7 @@ jobs:
             echo
             echo "**${SUMMARY}**"
             echo
-            echo "Commit ${HEAD_SHA:0:7}, [workflow run](${RUN_URL}). Apply runs after merge to \`main\`, with approval."
+            echo "Commit ${HEAD_SHA:0:7}, [workflow run](${RUN_URL}). ${APPLY_NOTE}"
             echo "Only the planned operations are shown; the full plan is the encrypted artifact \`plan-text-${ARTIFACT}\` of the run."
             echo
             echo '<details><summary>Planned operations</summary>'
@@ -196,14 +204,14 @@ jobs:
         if: steps.plan.outputs.exitcode != '0' && steps.plan.outputs.exitcode != '2'
         run: exit 1
       - name: Encrypt the plan
-        if: github.event_name != 'pull_request' && steps.plan.outputs.changes == 'true'
+        if: inputs.apply && github.event_name != 'pull_request' && steps.plan.outputs.changes == 'true'
         env:
           TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
         run: |
           gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
             --symmetric --cipher-algo AES256 --output "${PLAN_FILE}.gpg" "$PLAN_FILE" <<<"$TF_PLAN_PASSPHRASE"
       - name: Upload the plan
-        if: github.event_name != 'pull_request' && steps.plan.outputs.changes == 'true'
+        if: inputs.apply && github.event_name != 'pull_request' && steps.plan.outputs.changes == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: plan-${{ env.ARTIFACT }}
@@ -216,7 +224,8 @@ jobs:
     name: apply
     needs: plan
     if: >-
-      needs.plan.outputs.changes == 'true'
+      inputs.apply
+      && needs.plan.outputs.changes == 'true'
       && github.ref == 'refs/heads/main'
       && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04

@@ -72,9 +72,9 @@ data "aws_iam_policy_document" "state_bucket" {
       }
 
       condition {
-        test     = "ArnEquals"
+        test     = "ArnLike"
         variable = "aws:PrincipalArn"
-        values   = [statement.value.plan_role, statement.value.apply_role]
+        values   = concat([statement.value.plan_role, statement.value.apply_role], statement.value.operator_roles)
       }
 
       condition {
@@ -99,9 +99,9 @@ data "aws_iam_policy_document" "state_bucket" {
       }
 
       condition {
-        test     = "ArnEquals"
+        test     = "ArnLike"
         variable = "aws:PrincipalArn"
-        values   = [statement.value.plan_role, statement.value.apply_role]
+        values   = concat([statement.value.plan_role, statement.value.apply_role], statement.value.operator_roles)
       }
     }
   }
@@ -120,9 +120,9 @@ data "aws_iam_policy_document" "state_bucket" {
       }
 
       condition {
-        test     = "ArnEquals"
+        test     = "ArnLike"
         variable = "aws:PrincipalArn"
-        values   = [statement.value.plan_role, statement.value.apply_role]
+        values   = concat([statement.value.plan_role, statement.value.apply_role], statement.value.operator_roles)
       }
     }
   }
@@ -141,9 +141,9 @@ data "aws_iam_policy_document" "state_bucket" {
       }
 
       condition {
-        test     = "ArnEquals"
+        test     = "ArnLike"
         variable = "aws:PrincipalArn"
-        values   = [statement.value.apply_role]
+        values   = concat([statement.value.apply_role], statement.value.operator_roles)
       }
     }
   }

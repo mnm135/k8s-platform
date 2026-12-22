@@ -21,6 +21,10 @@ locals {
       plan_role    = "arn:${local.partition}:iam::${id}:role/github-terraform-plan"
       apply_role   = "arn:${local.partition}:iam::${id}:role/github-terraform-apply"
       prefix       = "envs/${env}/"
+
+      operator_roles = contains(var.local_apply_envs, env) ? [
+        "arn:${local.partition}:iam::${id}:role/aws-reserved/sso.amazonaws.com/*AWSReservedSSO_PlatformAdministrator_*"
+      ] : []
     }
   }
 }

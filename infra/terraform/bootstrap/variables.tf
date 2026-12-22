@@ -63,3 +63,14 @@ variable "workloads_envs" {
     error_message = "workloads_envs may contain only dev and prod."
   }
 }
+
+variable "local_apply_envs" {
+  description = "Environments whose PlatformAdministrator sessions (Identity Center) may read and write envs/<env>/* state, for make aws-up from a laptop. Prod stays with the pipeline."
+  type        = list(string)
+  default     = ["dev"]
+
+  validation {
+    condition     = alltrue([for env in var.local_apply_envs : env == "dev"])
+    error_message = "Only dev may be applied from a laptop."
+  }
+}

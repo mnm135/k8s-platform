@@ -39,9 +39,9 @@ data "aws_iam_policy_document" "state_key" {
       }
 
       condition {
-        test     = "ArnEquals"
+        test     = "ArnLike"
         variable = "aws:PrincipalArn"
-        values   = flatten([for ci in values(local.workloads_ci) : [ci.plan_role, ci.apply_role]])
+        values   = flatten([for ci in values(local.workloads_ci) : [ci.plan_role, ci.apply_role, ci.operator_roles]])
       }
 
       condition {

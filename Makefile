@@ -142,6 +142,27 @@ test: ## Run the Go unit tests of the orders app (in a container if Go is not in
 test-terraform-filters: ## Run the regression tests of the filter for published Terraform output
 	.github/scripts/terraform/test.sh
 
+.PHONY: test-terraform
+test-terraform: ## Run the Terraform module tests against a mocked AWS provider (no account needed)
+	terraform -chdir=infra/terraform/modules/network init -backend=false -input=false >/dev/null
+	terraform -chdir=infra/terraform/modules/network test
+
+.PHONY: aws-up
+aws-up: ## AWS: create the billed-by-the-hour stacks of an environment; ENV=dev, AWS_PROFILE=<PlatformAdministrator profile>
+	infra/terraform/envs/env.sh up "$(ENV)"
+
+.PHONY: aws-plan
+aws-plan: ## AWS: plan the same stacks without changing anything; ENV=dev, AWS_PROFILE as above
+	infra/terraform/envs/env.sh plan "$(ENV)"
+
+.PHONY: aws-destroy
+aws-destroy: ## AWS: destroy the same stacks (base stays) and check that nothing billed by the hour is left; ENV=dev
+	infra/terraform/envs/env.sh destroy "$(ENV)"
+
+.PHONY: aws-leftovers
+aws-leftovers: ## AWS: list resources billed by the hour in the environment's account; fails if there are any; ENV=dev
+	infra/terraform/envs/env.sh leftovers "$(ENV)"
+
 .PHONY: aws-bootstrap
 aws-bootstrap: ## AWS: apply the bootstrap stack (state bucket, GitHub OIDC roles); needs AWS_PROFILE and TF_VAR_account_id; FIRST_RUN=true only before the bucket exists
 	infra/terraform/bootstrap/bootstrap.sh
