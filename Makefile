@@ -47,7 +47,7 @@ cluster: ## Create the local kind cluster (idempotent)
 	@if kind get clusters 2>/dev/null | grep -qx "$(CLUSTER_NAME)"; then \
 	  echo "Cluster $(CLUSTER_NAME) already exists, skipping creation."; \
 	else \
-	  kind create cluster --config $(KIND_CONFIG); \
+	  kind create cluster --name $(CLUSTER_NAME) --config $(KIND_CONFIG); \
 	fi
 	@kubectl config use-context $(KUBE_CONTEXT) >/dev/null
 	kubectl wait --for=condition=Ready nodes --all --timeout=180s
@@ -60,7 +60,7 @@ image: ## Offline: build the working tree under the tag deployed in IMAGE_ENV (d
 
 .PHONY: bootstrap
 bootstrap: ## Install Argo CD once with Helm, apply the root Application and wait until everything is Healthy
-	gitops/bootstrap/bootstrap.sh local
+	gitops/bootstrap/bootstrap.sh local $(KUBE_CONTEXT)
 	@echo "Argo CD UI: https://argocd.platform.localhost (trust the CA with 'make ca-cert')"
 	@echo "Orders app: https://orders.platform.localhost (prod), https://orders-dev.platform.localhost (dev)"
 	@echo "Grafana:    https://grafana.platform.localhost (user admin, 'make grafana-password')"

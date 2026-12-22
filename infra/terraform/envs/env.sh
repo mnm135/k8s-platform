@@ -75,7 +75,7 @@ bootstrap_argocd() {
 }
 
 release_cluster_resources() {
-  local found status answer
+  local found status
   found=$(aws eks list-clusters --region "$region" --query "clusters[?@=='${cluster}']" --output text) || exit 1
   [ -n "$found" ] || return 0
   status=$(aws eks describe-cluster --region "$region" --name "$cluster" --query cluster.status --output text) || exit 1
@@ -102,11 +102,6 @@ EOF
     exit 1
   fi
 
-  read -r -p "Delete all load balancers and volumes (with their data) of ${cluster}? Type ${env} to continue: " answer
-  [ "$answer" = "$env" ] || {
-    echo "Cancelled, nothing was deleted." >&2
-    exit 1
-  }
   KUBECONFIG="$kubeconfig" ./release-cluster-resources.sh "$context"
 }
 
