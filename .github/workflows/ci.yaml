@@ -22,13 +22,19 @@ env:
   DEV_CONFIG: gitops/envs/dev/orders/config.yaml
   BUMP_BRANCH: release/orders-dev
 
+  # renovate: datasource=github-releases depName=golangci/golangci-lint
   GOLANGCI_LINT_VERSION: v2.16.0
+  # renovate: datasource=github-releases depName=helm/helm
   HELM_VERSION: v4.3.3
+  # renovate: datasource=github-release-attachments depName=yannh/kubeconform
   KUBECONFORM_VERSION: v0.8.0
   KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+  # renovate: datasource=github-release-attachments depName=gitleaks/gitleaks
   GITLEAKS_VERSION: v8.30.1
   GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  # renovate: datasource=pypi depName=pre-commit
   PRE_COMMIT_VERSION: 4.7.0
+  # renovate: datasource=github-releases depName=terraform-linters/tflint
   TFLINT_VERSION: v0.66.0
 
 jobs:
@@ -198,11 +204,17 @@ jobs:
         env:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
-          if docker buildx imagetools inspect "${IMAGE}:${TAG}" >/dev/null 2>&1; then
+          # Only a clear "not found" starts a build: after any other registry error a
+          # rebuild would overwrite a tag that an environment may already run.
+          if out=$(docker buildx imagetools inspect "${IMAGE}:${TAG}" 2>&1); then
             echo "published=true" >> "$GITHUB_OUTPUT"
             echo "${IMAGE}:${TAG} already exists, skipping the build."
-          else
+          elif grep -qF "${IMAGE}:${TAG}: not found" <<<"$out"; then
             echo "published=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "$out"
+            echo "::error::Cannot tell whether ${IMAGE}:${TAG} exists; run the job again."
+            exit 1
           fi
       - name: OCI labels
         id: meta
@@ -266,7 +278,7 @@ jobs:
           if out=$(helm show chart "${CHART_REPO}/orders" --version "$VERSION" 2>&1); then
             echo "published=true" >> "$GITHUB_OUTPUT"
             echo "${CHART_REPO}/orders:${VERSION} already exists, skipping the push."
-          elif grep -qiE 'not found|name unknown|manifest unknown|denied' <<<"$out"; then
+          elif grep -qiE 'not found|name unknown|manifest unknown' <<<"$out"; then
             echo "published=false" >> "$GITHUB_OUTPUT"
           else
             echo "$out"; exit 1
@@ -293,6 +305,7 @@ jobs:
     name: bump dev (pull request)
     needs: [publish, publish-chart]
     runs-on: ubuntu-24.04
+    environment: release # holds the release bot key, main only
     timeout-minutes: 10
     steps:
       - name: Release bot token

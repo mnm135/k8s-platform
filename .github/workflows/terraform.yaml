@@ -59,7 +59,7 @@ jobs:
 
   prod-base:
     name: envs/prod/base
-    needs: foundation
+    needs: [foundation, dev-base]
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read

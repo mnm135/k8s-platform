@@ -2,7 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended", ":semanticCommitsDisabled"],
   "timezone": "Europe/Warsaw",
-  "schedule": ["before 9am on monday"],
+  "schedule": ["on monday"],
   "labels": ["dependencies"],
   "prHourlyLimit": 0,
   "prConcurrentLimit": 15,
@@ -51,11 +51,21 @@
       "minimumReleaseAge": null
     },
     {
-      "description": "GitHub Actions: patches and digests in one pull request, merged automatically after CI",
+      "description": "GitHub Actions: patches in one pull request, merged automatically after CI",
       "matchManagers": ["github-actions"],
-      "matchUpdateTypes": ["patch", "digest"],
+      "matchUpdateTypes": ["patch"],
       "groupName": "github actions (patch)",
       "automerge": true
+    },
+    {
+      "description": "GitHub Actions: a new digest for the same version means the tag was moved, which is how a hijacked action spreads; always reviewed",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["digest"],
+      "groupName": "github actions (moved tags)",
+      "automerge": false,
+      "prBodyNotes": [
+        "The tag of a pinned action now points to another commit. Compare both commits in the action's repository before merging."
+      ]
     },
     {
       "description": "GitHub Actions: minor updates in one pull request, reviewed",
@@ -74,7 +84,7 @@
       "description": "Renovate releases almost daily: the action's Renovate version and the config validator move together, once a month",
       "matchPackageNames": ["ghcr.io/renovatebot/renovate", "renovatebot/pre-commit-hooks"],
       "groupName": "renovate",
-      "schedule": ["before 9am on the first day of the month"]
+      "schedule": ["on the first day of the month"]
     },
     {
       "description": "Go toolchain: builder image in the Dockerfile, GO_IMAGE in the Makefile and the go directive move together",
