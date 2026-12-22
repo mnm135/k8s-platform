@@ -8,11 +8,6 @@ KUBE_CONTEXT   := kind-$(CLUSTER_NAME)
 KUBECTL        := kubectl --context $(KUBE_CONTEXT)
 REQUIRED_TOOLS := docker kind kubectl helm kubeconform pre-commit gitleaks
 
-ARGOCD_APP     := gitops/apps/argocd.yaml
-ARGOCD_VALUES  := gitops/platform/argocd/values.yaml
-ARGOCD_CHART_VERSION := $(shell awk '/chart: argo-cd/ {f=1} f && /targetRevision:/ {print $$2; exit}' $(ARGOCD_APP))
-ARGOCD_HELM_REPO     := https://argoproj.github.io/argo-helm
-
 ORDERS_CHART   := charts/orders
 ORDERS_SRC     := apps/orders
 # Same toolchain as the build stage of apps/orders/Dockerfile; used when Go is not installed.
@@ -45,7 +40,7 @@ tools-check: ## Verify that required CLI tools are installed and Docker is runni
 	@docker info >/dev/null 2>&1 || { echo "Docker daemon is not running."; exit 1; }
 
 .PHONY: up
-up: tools-check cluster argocd bootstrap ## Create the full local platform from scratch
+up: tools-check cluster bootstrap ## Create the full local platform from scratch
 
 .PHONY: cluster
 cluster: ## Create the local kind cluster (idempotent)
@@ -58,35 +53,14 @@ cluster: ## Create the local kind cluster (idempotent)
 	kubectl wait --for=condition=Ready nodes --all --timeout=180s
 	@kubectl get nodes -o wide
 
-.PHONY: argocd
-argocd: ## Install Argo CD once with Helm
-	@if helm --kube-context $(KUBE_CONTEXT) list -n argocd --deployed -q | grep -qx argocd; then \
-	  echo "Argo CD already installed, it is now managed from Git (skipping Helm)."; \
-	else \
-	  if helm --kube-context $(KUBE_CONTEXT) status argocd -n argocd >/dev/null 2>&1; then \
-	    echo "Removing an unfinished Argo CD release before installing again."; \
-	    helm --kube-context $(KUBE_CONTEXT) uninstall argocd -n argocd --wait; \
-	  fi; \
-	  helm --kube-context $(KUBE_CONTEXT) install argocd argo-cd \
-	    --repo $(ARGOCD_HELM_REPO) --version $(ARGOCD_CHART_VERSION) \
-	    --namespace argocd --create-namespace \
-	    --values $(ARGOCD_VALUES) --wait --timeout 10m; \
-	fi
-
 .PHONY: image
 image: ## Offline: build the working tree under the tag deployed in IMAGE_ENV (default dev) and load it into kind
 	docker build -t $(ORDERS_IMAGE) $(ORDERS_SRC)
 	kind load docker-image $(ORDERS_IMAGE) --name $(CLUSTER_NAME)
 
 .PHONY: bootstrap
-bootstrap: ## Apply the root app-of-apps and wait until every Application is Synced and Healthy
-	$(KUBECTL) apply -f gitops/bootstrap/root.yaml
-	@# The root sync operation finishes only after the last sync wave, so every child
-	@# Application exists before the next two waits list them with --all.
-	$(KUBECTL) -n argocd wait application/root --for=jsonpath='{.status.operationState.phase}'=Succeeded --timeout=600s
-	$(KUBECTL) -n argocd wait applications --all --for=jsonpath='{.status.sync.status}'=Synced --timeout=300s
-	$(KUBECTL) -n argocd wait applications --all --for=jsonpath='{.status.health.status}'=Healthy --timeout=300s
-	@$(KUBECTL) -n argocd get applications
+bootstrap: ## Install Argo CD once with Helm, apply the root Application and wait until everything is Healthy
+	gitops/bootstrap/bootstrap.sh local
 	@echo "Argo CD UI: https://argocd.platform.localhost (trust the CA with 'make ca-cert')"
 	@echo "Orders app: https://orders.platform.localhost (prod), https://orders-dev.platform.localhost (dev)"
 	@echo "Grafana:    https://grafana.platform.localhost (user admin, 'make grafana-password')"
@@ -151,7 +125,7 @@ test-terraform: ## Run the Terraform module tests against a mocked AWS provider 
 	done
 
 .PHONY: aws-up
-aws-up: ## AWS: create the billed-by-the-hour stacks of an environment; ENV=dev, AWS_PROFILE=<PlatformAdministrator profile>
+aws-up: ## AWS: create the billed-by-the-hour stacks of an environment and Argo CD in its cluster; ENV=dev, AWS_PROFILE=<PlatformAdministrator profile>
 	infra/terraform/envs/env.sh up "$(ENV)"
 
 .PHONY: aws-plan
@@ -159,7 +133,7 @@ aws-plan: ## AWS: plan the same stacks without changing anything; ENV=dev, AWS_P
 	infra/terraform/envs/env.sh plan "$(ENV)"
 
 .PHONY: aws-destroy
-aws-destroy: ## AWS: destroy the same stacks (base stays) and check that nothing billed by the hour is left; ENV=dev
+aws-destroy: ## AWS: delete load balancers and volumes made by the cluster, destroy the same stacks (base stays) and check that nothing billed by the hour is left; ENV=dev
 	infra/terraform/envs/env.sh destroy "$(ENV)"
 
 .PHONY: aws-leftovers
@@ -184,14 +158,26 @@ aws-bootstrap-member: ## AWS: access roles for foundation in a workloads account
 
 .PHONY: lint
 lint: ## Run pre-commit hooks (incl. Terraform: fmt, validate, tflint, Checkov) and validate Kubernetes manifests
-	@for t in pre-commit terraform tflint helm kubeconform; do \
+	@for t in pre-commit terraform tflint helm kubeconform kubectl; do \
 	  command -v $$t >/dev/null || { echo "make lint needs '$$t' on PATH (see README)."; exit 1; }; \
 	done
 	pre-commit run --all-files
 	kubeconform -strict -summary -kubernetes-version 1.35.0 \
 	  -schema-location default -schema-location '$(CRD_SCHEMAS)' \
 	  -ignore-filename-pattern 'values\.yaml$$' -ignore-filename-pattern '^gitops/envs/' \
+	  -ignore-filename-pattern 'kustomization\.yaml$$' \
 	  gitops policies
+	@# A file missing from kustomization.yaml is silently not deployed.
+	@set -e; for file in gitops/apps/*/*.yaml; do \
+	  name=$$(basename $$file); [ "$$name" != kustomization.yaml ] || continue; \
+	  grep -qxF "  - $$name" "$$(dirname $$file)/kustomization.yaml" || { \
+	    echo "$$file is not listed in its kustomization.yaml"; exit 1; }; \
+	done
+	@set -e -o pipefail; for target in local:1.35.0 eks-dev:1.36.0; do \
+	  echo "gitops/apps/$${target%%:*}:"; \
+	  kubectl kustomize gitops/apps/$${target%%:*} | kubeconform -strict -summary \
+	    -kubernetes-version $${target##*:} -schema-location default -schema-location '$(CRD_SCHEMAS)'; \
+	done
 	helm lint --strict $(ORDERS_CHART)
 	@set -e -o pipefail; for values in gitops/envs/*/orders/values.yaml; do \
 	  env=$$(basename $$(dirname $$(dirname $$values))); echo "orders-$$env:"; \

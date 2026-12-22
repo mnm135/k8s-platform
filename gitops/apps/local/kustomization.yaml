@@ -1,0 +1,16 @@
+# Applications of the local kind cluster: the open source stack and the orders app.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+  - apps-project.yaml
+  - cert-manager.yaml
+  - certificates.yaml
+  - cloudnative-pg.yaml
+  - envoy-gateway.yaml
+  - gateway.yaml
+  - kube-prometheus-stack.yaml
+  - metrics-server.yaml
+  - nats.yaml
+  - network-baseline.yaml
+  - orders.yaml

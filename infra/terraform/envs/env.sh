@@ -48,6 +48,67 @@ fi
 export TF_VAR_account_id="$account_id"
 
 cluster="k8s-platform-${env}"
+context="eks-${env}"
+kubeconfig="$(git rev-parse --show-toplevel)/.local/kubeconfig-${env}"
+
+require_tools() {
+  local tool
+  for tool in "$@"; do
+    command -v "$tool" >/dev/null || {
+      echo "'${tool}' is not on PATH (see README)." >&2
+      exit 1
+    }
+  done
+}
+
+write_kubeconfig() {
+  mkdir -p "$(dirname "$kubeconfig")"
+  aws eks update-kubeconfig --region "$region" --name "$cluster" --alias "$context" \
+    --kubeconfig "$kubeconfig"
+  chmod 600 "$kubeconfig"
+}
+
+bootstrap_argocd() {
+  echo ">> Argo CD on ${cluster}"
+  write_kubeconfig
+  KUBECONFIG="$kubeconfig" ../../../gitops/bootstrap/bootstrap.sh "$context"
+}
+
+release_cluster_resources() {
+  local found status answer
+  found=$(aws eks list-clusters --region "$region" --query "clusters[?@=='${cluster}']" --output text) || exit 1
+  [ -n "$found" ] || return 0
+  status=$(aws eks describe-cluster --region "$region" --name "$cluster" --query cluster.status --output text) || exit 1
+  case "$status" in
+    ACTIVE | UPDATING) ;;
+    *)
+      echo ">> ${cluster} is ${status}: nothing to release inside the cluster"
+      return 0
+      ;;
+  esac
+  if [ "${SKIP_CLUSTER_CLEANUP:-false}" = true ]; then
+    echo ">> SKIP_CLUSTER_CLEANUP=true: load balancers and volumes made by the cluster may stay" >&2
+    return 0
+  fi
+
+  require_tools kubectl
+  write_kubeconfig
+  if ! KUBECONFIG="$kubeconfig" kubectl --context "$context" --request-timeout=15s get namespaces >/dev/null; then
+    cat >&2 <<EOF
+Cannot reach the API of ${cluster}, so its load balancers and volumes cannot be deleted first.
+Address of this machine changed: make aws-up ENV=${env}, then destroy again.
+Cluster broken for good: SKIP_CLUSTER_CLEANUP=true make aws-destroy ENV=${env}, then check what is left.
+EOF
+    exit 1
+  fi
+
+  read -r -p "Delete all load balancers and volumes (with their data) of ${cluster}? Type ${env} to continue: " answer
+  [ "$answer" = "$env" ] || {
+    echo "Cancelled, nothing was deleted." >&2
+    exit 1
+  }
+  KUBECONFIG="$kubeconfig" ./release-cluster-resources.sh "$context"
+}
 
 allow_current_ip() {
   local ip
@@ -141,11 +202,14 @@ case "$command" in
     done
     ;;
   up)
+    require_tools kubectl helm
     allow_current_ip
     for stack in "${stacks[@]}"; do run_stack "$stack" apply; done
+    bootstrap_argocd
     echo ">> ${env} is up and billed by the hour until: make aws-destroy ENV=${env}"
     ;;
   destroy)
+    release_cluster_resources
     for ((i = ${#stacks[@]} - 1; i >= 0; i--)); do
       skip_without_network "${stacks[$i]}" || run_stack "${stacks[$i]}" destroy
     done
@@ -159,11 +223,7 @@ case "$command" in
     leftovers
     ;;
   kubeconfig)
-    kubeconfig="$(git rev-parse --show-toplevel)/.local/kubeconfig-${env}"
-    mkdir -p "$(dirname "$kubeconfig")"
-    aws eks update-kubeconfig --region "$region" --name "$cluster" --alias "eks-${env}" \
-      --kubeconfig "$kubeconfig"
-    chmod 600 "$kubeconfig"
+    write_kubeconfig
     echo "export KUBECONFIG=${kubeconfig}"
     ;;
 esac

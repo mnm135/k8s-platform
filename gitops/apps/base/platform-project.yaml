@@ -1,5 +1,4 @@
 # AppProject for platform components (Argo CD itself, gateway, cert-manager, ...).
-# Limits which repositories they can be deployed from.
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:

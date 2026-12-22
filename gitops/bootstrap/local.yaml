@@ -1,4 +1,4 @@
-# Root of the app-of-apps tree. Applied once by `make up`
+# Root of the app-of-apps tree on the local cluster. Applied once by bootstrap.sh.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -11,7 +11,7 @@ spec:
   source:
     repoURL: https://github.com/mnm135/k8s-platform.git
     targetRevision: main
-    path: gitops/apps
+    path: gitops/apps/local
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd
