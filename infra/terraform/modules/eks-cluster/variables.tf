@@ -56,8 +56,11 @@ variable "api_public_access_cidrs" {
   default     = []
 
   validation {
-    condition     = alltrue([for cidr in var.api_public_access_cidrs : can(cidrnetmask(cidr)) && !endswith(cidr, "/0")])
-    error_message = "api_public_access_cidrs must be IPv4 ranges and must not open the API to the whole internet."
+    condition = alltrue([
+      for cidr in var.api_public_access_cidrs :
+      can(cidrnetmask(cidr)) && try(tonumber(split("/", cidr)[1]) >= 24, false)
+    ])
+    error_message = "api_public_access_cidrs must be IPv4 ranges of /24 or smaller."
   }
 }
 

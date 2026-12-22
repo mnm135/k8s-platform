@@ -144,7 +144,7 @@ test-terraform-filters: ## Run the regression tests of the filter for published 
 
 .PHONY: test-terraform
 test-terraform: ## Run the Terraform module tests against a mocked AWS provider (no account needed)
-	@for module in network eks-cluster; do \
+	@set -e; for module in network eks-cluster; do \
 	  echo ">> modules/$$module"; \
 	  terraform -chdir=infra/terraform/modules/$$module init -backend=false -input=false >/dev/null; \
 	  terraform -chdir=infra/terraform/modules/$$module test; \
@@ -193,7 +193,7 @@ lint: ## Run pre-commit hooks (incl. Terraform: fmt, validate, tflint, Checkov) 
 	  -ignore-filename-pattern 'values\.yaml$$' -ignore-filename-pattern '^gitops/envs/' \
 	  gitops policies
 	helm lint --strict $(ORDERS_CHART)
-	@for values in gitops/envs/*/orders/values.yaml; do \
+	@set -e -o pipefail; for values in gitops/envs/*/orders/values.yaml; do \
 	  env=$$(basename $$(dirname $$(dirname $$values))); echo "orders-$$env:"; \
 	  helm lint --strict $(ORDERS_CHART) --values $$values --quiet; \
 	  helm template orders $(ORDERS_CHART) --namespace orders-$$env --values $$values | kubeconform -strict -summary \

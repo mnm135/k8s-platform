@@ -73,6 +73,11 @@ skip_without_network() {
 
 delete_late_log_group() {
   local group="/aws/eks/${cluster}/cluster" found
+  found=$(aws eks list-clusters --region "$region" --query "clusters[?@=='${cluster}']" --output text) || exit 1
+  if [ -n "$found" ]; then
+    echo ">> Keeping the log group ${group}: the cluster still exists" >&2
+    return 0
+  fi
   found=$(aws logs describe-log-groups --region "$region" --log-group-name-prefix "$group" \
     --query 'logGroups[].logGroupName' --output text) || exit 1
   [ -n "$found" ] || return 0

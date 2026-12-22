@@ -82,6 +82,26 @@ run "rejects_an_api_open_to_the_internet" {
   expect_failures = [var.api_public_access_cidrs]
 }
 
+run "rejects_a_zero_mask_written_as_00" {
+  command = plan
+
+  variables {
+    api_public_access_cidrs = ["0.0.0.0/00"]
+  }
+
+  expect_failures = [var.api_public_access_cidrs]
+}
+
+run "rejects_the_internet_in_two_halves" {
+  command = plan
+
+  variables {
+    api_public_access_cidrs = ["0.0.0.0/1", "128.0.0.0/1"]
+  }
+
+  expect_failures = [var.api_public_access_cidrs]
+}
+
 run "rejects_an_ami_of_another_version" {
   command = plan
 
