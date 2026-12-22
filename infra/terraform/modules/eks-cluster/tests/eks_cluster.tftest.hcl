@@ -1,0 +1,103 @@
+mock_provider "aws" {
+  mock_data "aws_partition" {
+    defaults = { partition = "aws", dns_suffix = "amazonaws.com" }
+  }
+
+  mock_data "aws_caller_identity" {
+    defaults = { account_id = "111122223333", arn = "arn:aws:iam::111122223333:role/test" }
+  }
+
+  mock_data "aws_iam_policy_document" {
+    defaults = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
+  }
+
+  mock_resource "aws_iam_role" {
+    defaults = { arn = "arn:aws:iam::111122223333:role/mock" }
+  }
+
+  mock_resource "aws_iam_policy" {
+    defaults = { arn = "arn:aws:iam::111122223333:policy/mock" }
+  }
+
+  mock_resource "aws_eks_cluster" {
+    defaults = {
+      certificate_authority     = [{ data = "bW9jaw==" }]
+      kubernetes_network_config = { service_ipv4_cidr = "172.20.0.0/16" }
+      vpc_config                = { cluster_security_group_id = "sg-0123456789abcdef0" }
+    }
+  }
+
+  mock_resource "aws_launch_template" {
+    defaults = { id = "lt-0123456789abcdef0" }
+  }
+}
+
+mock_provider "time" {}
+
+variables {
+  name                     = "k8s-platform-test"
+  kubernetes_version       = "1.36"
+  node_ami_release_version = "1.36.8-20261220"
+  addon_versions = {
+    aws_ebs_csi_driver     = "v1.0.0-eksbuild.1"
+    coredns                = "v1.0.0-eksbuild.1"
+    eks_pod_identity_agent = "v1.0.0-eksbuild.1"
+    kube_proxy             = "v1.0.0-eksbuild.1"
+    metrics_server         = "v1.0.0-eksbuild.1"
+    vpc_cni                = "v1.0.0-eksbuild.1"
+  }
+  vpc_id             = "vpc-0123456789abcdef0"
+  private_subnet_ids = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+  admin_role_arn     = "arn:aws:iam::111122223333:role/admin"
+  viewer_role_arn    = "arn:aws:iam::111122223333:role/viewer"
+}
+
+run "creates_the_cluster" {
+  variables {
+    api_public_access_cidrs = ["203.0.113.10/32"]
+  }
+
+  assert {
+    condition     = output.cluster_version == "1.36"
+    error_message = "The control plane must run the requested version."
+  }
+
+  assert {
+    condition     = toset(keys(aws_iam_role.addon)) == toset(["vpc-cni", "aws-ebs-csi-driver"])
+    error_message = "Only the add-ons that call AWS APIs get a role."
+  }
+}
+
+run "plans_without_public_access" {
+  command = plan
+}
+
+run "rejects_an_api_open_to_the_internet" {
+  command = plan
+
+  variables {
+    api_public_access_cidrs = ["0.0.0.0/0"]
+  }
+
+  expect_failures = [var.api_public_access_cidrs]
+}
+
+run "rejects_an_ami_of_another_version" {
+  command = plan
+
+  variables {
+    node_ami_release_version = "1.35.8-20261220"
+  }
+
+  expect_failures = [var.node_ami_release_version]
+}
+
+run "rejects_a_single_subnet" {
+  command = plan
+
+  variables {
+    private_subnet_ids = ["subnet-0123456789abcdef0"]
+  }
+
+  expect_failures = [var.private_subnet_ids]
+}

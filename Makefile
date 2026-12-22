@@ -144,8 +144,11 @@ test-terraform-filters: ## Run the regression tests of the filter for published 
 
 .PHONY: test-terraform
 test-terraform: ## Run the Terraform module tests against a mocked AWS provider (no account needed)
-	terraform -chdir=infra/terraform/modules/network init -backend=false -input=false >/dev/null
-	terraform -chdir=infra/terraform/modules/network test
+	@for module in network eks-cluster; do \
+	  echo ">> modules/$$module"; \
+	  terraform -chdir=infra/terraform/modules/$$module init -backend=false -input=false >/dev/null; \
+	  terraform -chdir=infra/terraform/modules/$$module test; \
+	done
 
 .PHONY: aws-up
 aws-up: ## AWS: create the billed-by-the-hour stacks of an environment; ENV=dev, AWS_PROFILE=<PlatformAdministrator profile>
@@ -162,6 +165,10 @@ aws-destroy: ## AWS: destroy the same stacks (base stays) and check that nothing
 .PHONY: aws-leftovers
 aws-leftovers: ## AWS: list resources billed by the hour in the environment's account; fails if there are any; ENV=dev
 	infra/terraform/envs/env.sh leftovers "$(ENV)"
+
+.PHONY: aws-kubeconfig
+aws-kubeconfig: ## AWS: write .local/kubeconfig-<env> for the EKS cluster (the default kubeconfig stays on kind); ENV=dev
+	infra/terraform/envs/env.sh kubeconfig "$(ENV)"
 
 .PHONY: aws-bootstrap
 aws-bootstrap: ## AWS: apply the bootstrap stack (state bucket, GitHub OIDC roles); needs AWS_PROFILE and TF_VAR_account_id; FIRST_RUN=true only before the bucket exists

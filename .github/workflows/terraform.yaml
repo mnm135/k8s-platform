@@ -16,6 +16,11 @@ on:
       - .github/workflows/terraform-stack.yaml
       - .github/scripts/terraform/**
   workflow_dispatch:
+    inputs:
+      plan_dev_eks:
+        description: Plan envs/dev/eks too. Works only while the dev network is up.
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -70,6 +75,24 @@ jobs:
     uses: ./.github/workflows/terraform-stack.yaml
     with:
       stack: envs/dev/network
+      environment: aws-dev
+      apply: false
+    secrets:
+      AWS_ACCOUNT_ID: ${{ secrets.AWS_DEV_ACCOUNT_ID }}
+      STATE_ACCOUNT_ID: ${{ secrets.AWS_MANAGEMENT_ACCOUNT_ID }}
+      TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
+
+  dev-eks:
+    name: envs/dev/eks
+    needs: dev-base
+    if: github.event_name == 'workflow_dispatch' && inputs.plan_dev_eks
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/terraform-stack.yaml
+    with:
+      stack: envs/dev/eks
       environment: aws-dev
       apply: false
     secrets:

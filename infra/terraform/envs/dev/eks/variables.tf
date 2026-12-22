@@ -24,3 +24,9 @@ variable "owner" {
   type        = string
   default     = "platform"
 }
+
+variable "api_public_access_cidrs" {
+  description = "Ranges that may reach the public API endpoint. make aws-up passes the current address of the laptop; empty means private only."
+  type        = list(string)
+  default     = []
+}

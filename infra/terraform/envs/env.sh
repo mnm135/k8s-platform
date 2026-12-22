@@ -8,15 +8,15 @@ command="${1:-}"
 env="${2:-}"
 region="eu-north-1"
 
-stacks=(network)
+stacks=(network eks)
 
 usage() {
-  echo "usage: AWS_PROFILE=<PlatformAdministrator profile> $0 up|plan|destroy|leftovers dev" >&2
+  echo "usage: AWS_PROFILE=<PlatformAdministrator profile> $0 up|plan|destroy|leftovers|kubeconfig dev" >&2
   exit 64
 }
 
 case "$command" in
-  up | plan | destroy | leftovers) ;;
+  up | plan | destroy | leftovers | kubeconfig) ;;
   *) usage ;;
 esac
 case "$env" in
@@ -46,6 +46,39 @@ if ! aws s3api head-object --bucket "$state_bucket" --key "envs/${env}/base/terr
 fi
 
 export TF_VAR_account_id="$account_id"
+
+cluster="k8s-platform-${env}"
+
+allow_current_ip() {
+  local ip
+  ip=$(curl -fsS --max-time 10 https://checkip.amazonaws.com) || {
+    echo "Cannot find the public address of this machine (checkip.amazonaws.com)." >&2
+    exit 1
+  }
+  if [[ ! "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+    echo "Unexpected answer from checkip.amazonaws.com, expected an IPv4 address." >&2
+    exit 1
+  fi
+  export TF_VAR_api_public_access_cidrs="[\"${ip}/32\"]"
+}
+
+skip_without_network() {
+  local vpc
+  [ "$1" = eks ] || return 1
+  vpc=$(aws ec2 describe-vpcs --region "$region" --filters "Name=tag:Name,Values=${cluster}" \
+    --query 'Vpcs[].VpcId' --output text) || exit 1
+  [ -z "$vpc" ] || return 1
+  echo ">> envs/${env}/${1}: skipped, the network is not there"
+}
+
+delete_late_log_group() {
+  local group="/aws/eks/${cluster}/cluster" found
+  found=$(aws logs describe-log-groups --region "$region" --log-group-name-prefix "$group" \
+    --query 'logGroups[].logGroupName' --output text) || exit 1
+  [ -n "$found" ] || return 0
+  echo ">> Deleting the log group left by the deleted cluster: ${group}"
+  aws logs delete-log-group --region "$region" --log-group-name "$group"
+}
 
 run_stack() {
   local stack=$1
@@ -97,14 +130,21 @@ leftovers() {
 
 case "$command" in
   plan)
-    for stack in "${stacks[@]}"; do run_stack "$stack" plan; done
+    allow_current_ip
+    for stack in "${stacks[@]}"; do
+      skip_without_network "$stack" || run_stack "$stack" plan
+    done
     ;;
   up)
+    allow_current_ip
     for stack in "${stacks[@]}"; do run_stack "$stack" apply; done
     echo ">> ${env} is up and billed by the hour until: make aws-destroy ENV=${env}"
     ;;
   destroy)
-    for ((i = ${#stacks[@]} - 1; i >= 0; i--)); do run_stack "${stacks[$i]}" destroy; done
+    for ((i = ${#stacks[@]} - 1; i >= 0; i--)); do
+      skip_without_network "${stacks[$i]}" || run_stack "${stacks[$i]}" destroy
+    done
+    delete_late_log_group
     leftovers || {
       echo "Something billed by the hour is still there (see above)." >&2
       exit 1
@@ -112,5 +152,13 @@ case "$command" in
     ;;
   leftovers)
     leftovers
+    ;;
+  kubeconfig)
+    kubeconfig="$(git rev-parse --show-toplevel)/.local/kubeconfig-${env}"
+    mkdir -p "$(dirname "$kubeconfig")"
+    aws eks update-kubeconfig --region "$region" --name "$cluster" --alias "eks-${env}" \
+      --kubeconfig "$kubeconfig"
+    chmod 600 "$kubeconfig"
+    echo "export KUBECONFIG=${kubeconfig}"
     ;;
 esac
