@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -37,6 +38,9 @@ var (
 )
 
 const (
+	maxBodyBytes = 16 << 10 // an order is one short text field
+	maxNakDelay  = time.Minute
+
 	consumer = "worker"
 	schema   = `CREATE TABLE IF NOT EXISTS orders (
 		id         BIGSERIAL PRIMARY KEY,
@@ -92,33 +96,33 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer func() {
-		if err := nc.Drain(); err != nil {
-			slog.Warn("nats drain failed", "err", err)
+		// Close does not wait for the last acknowledgements, so send them out first.
+		if err := nc.FlushTimeout(5 * time.Second); err != nil {
+			slog.Warn("nats flush failed", "err", err)
 		}
+		nc.Close()
 	}()
 	js, err := jetstream.New(nc)
 	if err != nil {
 		return err
 	}
 
-	// Schema and stream are created idempotently by every replica; retry until both are reachable.
-	for {
-		err = setup(ctx, db, js)
-		if err == nil {
-			break
-		}
-		slog.Warn("waiting for dependencies", "err", err)
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(3 * time.Second):
-		}
+	mode := env("MODE", "api")
+	if mode != "api" && mode != "worker" {
+		return errors.New("MODE must be api or worker")
+	}
+	work, err := time.ParseDuration(env("WORK_DURATION", "2s"))
+	if err != nil {
+		return err
 	}
 
+	// The server starts before the dependencies are reachable: liveness must not depend on
+	// them, or an outage of the database would restart every pod. Readiness reports them.
+	var ready atomic.Bool
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		if err := db.Ping(r.Context()); err != nil || !nc.IsConnected() {
+		if !ready.Load() || !nc.IsConnected() || db.Ping(r.Context()) != nil {
 			http.Error(w, "dependencies not ready", http.StatusServiceUnavailable)
 			return
 		}
@@ -126,32 +130,70 @@ func run(ctx context.Context) error {
 	})
 	mux.Handle("GET /metrics", promhttp.Handler())
 
-	mode := env("MODE", "api")
-	switch mode {
-	case "api":
+	if mode == "api" {
 		registerAPI(mux, db, js)
-	case "worker":
-		cc, err := startWorker(ctx, db, js)
-		if err != nil {
-			return err
-		}
-		defer cc.Stop()
-	default:
-		return errors.New("MODE must be api or worker")
 	}
 
-	srv := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-	go func() {
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := srv.Shutdown(shutdown); err != nil {
-			slog.Warn("graceful shutdown failed", "err", err)
-		}
-	}()
+	srv := &http.Server{
+		Addr: ":8080", Handler: mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		// Longer than Envoy keeps idle upstream connections (1 h), so the proxy closes them
+		// first and never sends a request on a connection that is just being closed here.
+		IdleTimeout: 75 * time.Minute,
+	}
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.ListenAndServe() }()
 	slog.Info("listening", "mode", mode, "addr", srv.Addr)
-	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+
+	// Schema and stream are created idempotently by every replica; retry until both are reachable.
+	for !ready.Load() {
+		err := setup(ctx, db, js)
+		if err == nil {
+			ready.Store(true)
+			break
+		}
+		slog.Warn("waiting for dependencies", "err", err)
+		select {
+		case <-ctx.Done():
+			return shutdown(srv, nil)
+		case err := <-serveErr:
+			return err
+		case <-time.After(3 * time.Second):
+		}
+	}
+
+	var cc jetstream.ConsumeContext
+	if mode == "worker" {
+		if cc, err = startWorker(ctx, db, js, work); err != nil {
+			return err
+		}
+	}
+
+	select {
+	case <-ctx.Done():
+		return shutdown(srv, cc)
+	case err := <-serveErr:
 		return err
+	}
+}
+
+// shutdown waits for requests and for the message in progress, so that run closes the
+// database and NATS connections only when nothing uses them any more.
+func shutdown(srv *http.Server, cc jetstream.ConsumeContext) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if cc != nil {
+		closed := cc.Closed()
+		cc.Drain()
+		select {
+		case <-closed:
+		case <-ctx.Done():
+			slog.Warn("worker still busy, the message will be redelivered")
+		}
+	}
+	if err := srv.Shutdown(ctx); err != nil {
+		slog.Warn("graceful shutdown failed", "err", err)
 	}
 	return nil
 }
@@ -219,12 +261,17 @@ func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, js jetstream.JetStream) {
 		var in struct {
 			Item string `json:"item"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Item == "" {
+		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&in)
+		if tooLarge := new(http.MaxBytesError); errors.As(err, &tooLarge) {
+			http.Error(w, "body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		if err != nil || in.Item == "" {
 			http.Error(w, `expected JSON body {"item": "..."}`, http.StatusBadRequest)
 			return
 		}
 		o := order{Item: in.Item}
-		err := db.QueryRow(r.Context(), `INSERT INTO orders (item) VALUES ($1) RETURNING id, status, created_at`, in.Item).
+		err = db.QueryRow(r.Context(), `INSERT INTO orders (item) VALUES ($1) RETURNING id, status, created_at`, in.Item).
 			Scan(&o.ID, &o.Status, &o.CreatedAt)
 		if err != nil {
 			httpError(w, err)
@@ -238,12 +285,13 @@ func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, js jetstream.JetStream) {
 	}))
 }
 
-func startWorker(ctx context.Context, db *pgxpool.Pool, js jetstream.JetStream) (jetstream.ConsumeContext, error) {
+func startWorker(ctx context.Context, db *pgxpool.Pool, js jetstream.JetStream, work time.Duration) (jetstream.ConsumeContext, error) {
 	cons, err := js.Consumer(ctx, streamName, consumer)
 	if err != nil {
 		return nil, err
 	}
-	work, _ := time.ParseDuration(env("WORK_DURATION", "2s"))
+	// A message in progress is finished after SIGTERM; shutdown limits how long that takes.
+	ctx = context.WithoutCancel(ctx)
 
 	return cons.Consume(func(msg jetstream.Msg) {
 		id, err := strconv.ParseInt(string(msg.Data()), 10, 64)
@@ -255,7 +303,7 @@ func startWorker(ctx context.Context, db *pgxpool.Pool, js jetstream.JetStream) 
 		time.Sleep(work) // simulated processing
 		if _, err := db.Exec(ctx, `UPDATE orders SET status = 'done', updated_at = now() WHERE id = $1`, id); err != nil {
 			slog.Error("update failed, will be redelivered", "id", id, "err", err)
-			ackLog(msg.Nak(), "nak", id)
+			ackLog(msg.NakWithDelay(nakDelay(msg)), "nak", id)
 			return
 		}
 		if err := msg.Ack(); err != nil {
@@ -265,7 +313,27 @@ func startWorker(ctx context.Context, db *pgxpool.Pool, js jetstream.JetStream) 
 		}
 		ordersProcessed.Inc()
 		slog.Info("order processed", "id", id)
-	})
+	},
+		// One message at a time: AckWait starts at delivery, so messages buffered behind a slow
+		// one would time out and be processed twice, and new replicas could not take them over.
+		jetstream.PullMaxMessages(1))
+}
+
+// nakDelay doubles from 1 s up to maxNakDelay with every delivery. There is no delivery
+// limit on purpose: it would drop valid orders during a longer database outage.
+func nakDelay(msg jetstream.Msg) time.Duration {
+	meta, err := msg.Metadata()
+	if err != nil {
+		return maxNakDelay
+	}
+	return backoff(meta.NumDelivered)
+}
+
+func backoff(delivered uint64) time.Duration {
+	if delivered > 6 {
+		return maxNakDelay
+	}
+	return min(time.Second<<max(delivered, 1)>>1, maxNakDelay)
 }
 
 // ackLog logs a failed JetStream acknowledgement; the message is then redelivered after AckWait.

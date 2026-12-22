@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nats-io/nats.go"
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -32,6 +33,26 @@ func TestCreateOrderRejectsInvalidBody(t *testing.T) {
 				t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
 			}
 		})
+	}
+}
+
+func TestCreateOrderRejectsLargeBody(t *testing.T) {
+	body := `{"item": "` + strings.Repeat("a", maxBodyBytes) + `"}`
+	rec := httptest.NewRecorder()
+	newTestMux().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/orders", strings.NewReader(body)))
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusRequestEntityTooLarge)
+	}
+}
+
+func TestBackoff(t *testing.T) {
+	for delivered, want := range map[uint64]time.Duration{
+		0: time.Second, 1: time.Second, 2: 2 * time.Second, 6: 32 * time.Second,
+		7: time.Minute, 1 << 40: time.Minute,
+	} {
+		if got := backoff(delivered); got != want {
+			t.Errorf("backoff(%d) = %v, want %v", delivered, got, want)
+		}
 	}
 }
 
