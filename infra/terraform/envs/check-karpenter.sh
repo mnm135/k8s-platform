@@ -31,7 +31,7 @@ for class in gitops/platform/karpenter/eks-*/ec2nodeclass.yaml; do
 
   expect "${app} clusterName" "$cluster" "$(values clusterName "$app")"
   expect "${app} interruptionQueue" "${cluster}-karpenter" "$(values interruptionQueue "$app")"
-  expect "${class} role" "${cluster}-karpenter-node" "$(values role "$class")"
+  expect "${class} instanceProfile" "${cluster}-karpenter-node" "$(values instanceProfile "$class")"
   expect "${class} discovery tags (subnets, security group)" "${subnet_tag}"$'\n'"${cluster}" \
     "$(values karpenter.sh/discovery "$class")"
   expect "${class} AMI alias" "al2023@v${ami}" "$(values alias "$class")"

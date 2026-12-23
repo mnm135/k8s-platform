@@ -3,7 +3,7 @@ kind: EC2NodeClass
 metadata:
   name: default
 spec:
-  role: k8s-platform-dev-karpenter-node
+  instanceProfile: k8s-platform-dev-karpenter-node
   amiSelectorTerms:
     - alias: al2023@v20261220
   subnetSelectorTerms:

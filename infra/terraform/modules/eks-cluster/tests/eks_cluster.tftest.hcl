@@ -97,7 +97,7 @@ run "tags_what_terraform_does_not_create" {
 
 run "derives_the_karpenter_names_from_the_cluster_name" {
   assert {
-    condition     = module.karpenter.iam_role_name == "k8s-platform-test-karpenter" && module.karpenter.node_iam_role_name == "k8s-platform-test-karpenter-node" && module.karpenter.queue_name == "k8s-platform-test-karpenter"
+    condition     = module.karpenter.iam_role_name == "k8s-platform-test-karpenter" && module.karpenter.instance_profile_name == "k8s-platform-test-karpenter-node" && module.karpenter.queue_name == "k8s-platform-test-karpenter"
     error_message = "gitops and envs/check-karpenter.sh rely on these suffixes."
   }
 

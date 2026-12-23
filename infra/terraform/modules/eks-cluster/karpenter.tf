@@ -18,5 +18,8 @@ module "karpenter" {
   node_iam_role_use_name_prefix   = false
   node_iam_role_attach_cni_policy = false
 
+  # Gets the name of the node role. Karpenter runs with isolatedVPC and would not delete its own.
+  create_instance_profile = true
+
   queue_name = "${var.name}-karpenter"
 }

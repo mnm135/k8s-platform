@@ -1,3 +1,5 @@
+settings:
+  isolatedVPC: true
 controller:
   resources:
     requests: { cpu: 100m, memory: 256Mi }
