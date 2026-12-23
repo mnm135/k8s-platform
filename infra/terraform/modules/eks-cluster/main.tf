@@ -43,6 +43,8 @@ module "eks" {
 
       iam_role_attach_cni_policy = false
 
+      launch_template_tags = local.node_tags
+
       metadata_options = {
         http_endpoint               = "enabled"
         http_tokens                 = "required"

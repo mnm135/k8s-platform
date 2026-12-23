@@ -7,6 +7,12 @@ mock_provider "aws" {
     defaults = { account_id = "111122223333", arn = "arn:aws:iam::111122223333:role/test" }
   }
 
+  mock_data "aws_default_tags" {
+    defaults = {
+      tags = { project = "test", env = "test", stack = "envs/test/eks", managed-by = "terraform" }
+    }
+  }
+
   mock_data "aws_iam_policy_document" {
     defaults = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
   }
@@ -65,6 +71,20 @@ run "creates_the_cluster" {
   assert {
     condition     = toset(keys(aws_iam_role.addon)) == toset(["vpc-cni", "aws-ebs-csi-driver"])
     error_message = "Only the add-ons that call AWS APIs get a role."
+  }
+}
+
+run "tags_what_terraform_does_not_create" {
+  command = plan
+
+  assert {
+    condition     = local.node_tags["Name"] == "k8s-platform-test-system" && local.node_tags["project"] == "test" && local.node_tags["env"] == "test"
+    error_message = "Nodes need a name with the cluster in it and the cost allocation tags."
+  }
+
+  assert {
+    condition     = jsondecode(local.addons["aws-ebs-csi-driver"].configuration_values).controller.extraVolumeTags == { project = "test", env = "test" }
+    error_message = "Volumes of claims need the cost allocation tags, without managed-by and stack."
   }
 }
 

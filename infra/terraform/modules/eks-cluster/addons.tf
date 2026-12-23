@@ -31,6 +31,9 @@ locals {
     }
     aws-ebs-csi-driver = {
       addon_version = var.addon_versions.aws_ebs_csi_driver
+      configuration_values = jsonencode({
+        controller = { extraVolumeTags = local.volume_tags }
+      })
       pod_identity_association = [{
         role_arn        = aws_iam_role.addon["aws-ebs-csi-driver"].arn
         service_account = local.addon_roles["aws-ebs-csi-driver"].service_account
