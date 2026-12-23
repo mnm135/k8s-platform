@@ -1,4 +1,13 @@
 # Values for KEDA (chart from kedacore.github.io/charts).
+tolerations:
+  - { key: CriticalAddonsOnly, operator: Exists }
+affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - { key: karpenter.sh/nodepool, operator: DoesNotExist }
+
 resources:
   operator:
     requests: { cpu: 50m, memory: 64Mi }

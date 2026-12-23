@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deletes what controllers inside the cluster created in AWS (load balancers, volumes).
+# Deletes what controllers inside the cluster created in AWS (load balancers, volumes, nodes).
 # Terraform does not know these resources: they would block the VPC or stay and cost money.
 # Used by env.sh destroy, with KUBECONFIG set. Lists what will be lost and asks first.
 
@@ -14,9 +14,20 @@ load_balancers() {
     -o jsonpath='{range .items[?(@.spec.type=="LoadBalancer")]}{.metadata.namespace}{" "}{.metadata.name}{"\n"}{end}'
 }
 
+karpenter_crd() { k get crd "$1" --ignore-not-found -o name; }
+
+karpenter_nodes() {
+  local crd
+  crd=$(karpenter_crd nodeclaims.karpenter.sh) || return 1
+  [ -n "$crd" ] || return 0
+  k get nodeclaims.karpenter.sh \
+    -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.nodeName}{"\n"}{end}'
+}
+
 # Every read goes to a variable first: set -e does not see a failure inside [ "$(...)" ], and
 # an API error must not look like "nothing there".
 services=$(load_balancers)
+nodes=$(karpenter_nodes)
 claims=$(k get persistentvolumeclaims -A \
   -o jsonpath='{range .items[*]}{.metadata.namespace}{" "}{.metadata.name}{"\n"}{end}')
 
@@ -46,6 +57,8 @@ echo "Load balancers (namespace, Service):"
 list "$services"
 echo "Whole namespaces with EVERYTHING in them (workloads, Secrets, ConfigMaps, volumes and data):"
 list "$namespaces"
+echo "Nodes of Karpenter with the pods on them (NodeClaim, node):"
+list "$nodes"
 echo "Argo CD is stopped as well."
 answer=""
 read -r -p "Type ${context} to continue: " answer || true
@@ -98,3 +111,13 @@ if [ -n "$services" ]; then
   echo "$services" >&2
   exit 1
 fi
+
+echo ">> Deleting the nodes of Karpenter (up to 15 minutes if something blocks a drain)"
+for resource in nodepools.karpenter.sh nodeclaims.karpenter.sh ec2nodeclasses.karpenter.k8s.aws; do
+  crd=$(karpenter_crd "$resource")
+  [ -n "$crd" ] || continue
+  k delete "$resource" --all --timeout=15m || {
+    echo "Karpenter did not release ${resource}. See: kubectl -n kube-system logs deployment/karpenter" >&2
+    exit 1
+  }
+done

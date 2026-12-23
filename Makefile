@@ -133,7 +133,7 @@ aws-plan: ## AWS: plan the same stacks without changing anything; ENV=dev, AWS_P
 	infra/terraform/envs/env.sh plan "$(ENV)"
 
 .PHONY: aws-destroy
-aws-destroy: ## AWS: delete load balancers and volumes made by the cluster, destroy the same stacks (base stays) and check that nothing billed by the hour is left; ENV=dev
+aws-destroy: ## AWS: delete load balancers, volumes and nodes made by the cluster, destroy the same stacks (base stays) and check that nothing billed by the hour is left; ENV=dev
 	infra/terraform/envs/env.sh destroy "$(ENV)"
 
 .PHONY: aws-leftovers
@@ -173,6 +173,7 @@ lint: ## Run pre-commit hooks (incl. Terraform: fmt, validate, tflint, Checkov) 
 	  grep -qxF "  - $$name" "$$(dirname $$file)/kustomization.yaml" || { \
 	    echo "$$file is not listed in its kustomization.yaml"; exit 1; }; \
 	done
+	infra/terraform/envs/check-karpenter.sh
 	@set -e -o pipefail; for target in local:1.35.0 eks-dev:1.36.0; do \
 	  echo "gitops/apps/$${target%%:*}:"; \
 	  kubectl kustomize gitops/apps/$${target%%:*} | kubeconform -strict -summary \

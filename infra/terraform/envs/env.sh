@@ -87,7 +87,7 @@ release_cluster_resources() {
       ;;
   esac
   if [ "${SKIP_CLUSTER_CLEANUP:-false}" = true ]; then
-    echo ">> SKIP_CLUSTER_CLEANUP=true: load balancers and volumes made by the cluster may stay" >&2
+    echo ">> SKIP_CLUSTER_CLEANUP=true: load balancers, volumes and nodes made by the cluster may stay" >&2
     return 0
   fi
 
@@ -95,7 +95,7 @@ release_cluster_resources() {
   write_kubeconfig
   if ! KUBECONFIG="$kubeconfig" kubectl --context "$context" --request-timeout=15s get namespaces >/dev/null; then
     cat >&2 <<EOF
-Cannot reach the API of ${cluster}, so its load balancers and volumes cannot be deleted first.
+Cannot reach the API of ${cluster}, so its load balancers, volumes and Karpenter nodes cannot be deleted first.
 Address of this machine changed: make aws-up ENV=${env}, then destroy again.
 Cluster broken for good: SKIP_CLUSTER_CLEANUP=true make aws-destroy ENV=${env}, then check what is left.
 EOF
@@ -103,6 +103,22 @@ EOF
   fi
 
   KUBECONFIG="$kubeconfig" ./release-cluster-resources.sh "$context"
+}
+
+stop_on_karpenter_instances() {
+  local found
+  found=$(aws ec2 describe-instances --region "$region" \
+    --filters "Name=tag:kubernetes.io/cluster/${cluster},Values=owned" \
+    Name=tag-key,Values=karpenter.sh/nodepool \
+    Name=instance-state-name,Values=pending,running,stopping,stopped \
+    --query 'Reservations[].Instances[].InstanceId' --output text) || exit 1
+  [ -n "$found" ] || return 0
+  cat >&2 <<EOF
+Instances started by Karpenter are still there: $(tr -s '[:space:]' ' ' <<<"$found")
+Terraform does not know them, so terraform destroy was not started. The cleanup inside the cluster
+may have deleted resources already. Terminate the instances in EC2, then destroy again.
+EOF
+  exit 1
 }
 
 allow_current_ip() {
@@ -205,6 +221,7 @@ case "$command" in
     ;;
   destroy)
     release_cluster_resources
+    stop_on_karpenter_instances
     for ((i = ${#stacks[@]} - 1; i >= 0; i--)); do
       skip_without_network "${stacks[$i]}" || run_stack "${stacks[$i]}" destroy
     done

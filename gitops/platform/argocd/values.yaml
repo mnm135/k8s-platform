@@ -1,5 +1,14 @@
 # Values for the argo-cd Helm chart, shared by the bootstrap install (make up)
 
+global:
+  tolerations:
+    - { key: CriticalAddonsOnly, operator: Exists }
+  affinity:
+    nodeAffinity:
+      type: hard
+      matchExpressions:
+        - { key: karpenter.sh/nodepool, operator: DoesNotExist }
+
 configs:
   params:
     server.insecure: true

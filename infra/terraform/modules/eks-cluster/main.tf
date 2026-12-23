@@ -29,6 +29,8 @@ module "eks" {
 
   addons = local.addons
 
+  node_security_group_tags = { "karpenter.sh/discovery" = var.name }
+
   eks_managed_node_groups = {
     system = {
       ami_type                       = "AL2023_ARM_64_STANDARD"
@@ -44,6 +46,14 @@ module "eks" {
       iam_role_attach_cni_policy = false
 
       launch_template_tags = local.node_tags
+
+      taints = {
+        platform = {
+          key    = "CriticalAddonsOnly"
+          value  = "true"
+          effect = "NO_SCHEDULE"
+        }
+      }
 
       metadata_options = {
         http_endpoint               = "enabled"

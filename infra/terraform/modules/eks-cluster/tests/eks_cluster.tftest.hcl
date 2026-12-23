@@ -33,6 +33,13 @@ mock_provider "aws" {
     }
   }
 
+  mock_resource "aws_sqs_queue" {
+    defaults = {
+      arn = "arn:aws:sqs:eu-north-1:111122223333:mock"
+      url = "https://sqs.eu-north-1.amazonaws.com/111122223333/mock"
+    }
+  }
+
   mock_resource "aws_launch_template" {
     defaults = { id = "lt-0123456789abcdef0" }
   }
@@ -85,6 +92,18 @@ run "tags_what_terraform_does_not_create" {
   assert {
     condition     = jsondecode(local.addons["aws-ebs-csi-driver"].configuration_values).controller.extraVolumeTags == { project = "test", env = "test" }
     error_message = "Volumes of claims need the cost allocation tags, without managed-by and stack."
+  }
+}
+
+run "derives_the_karpenter_names_from_the_cluster_name" {
+  assert {
+    condition     = module.karpenter.iam_role_name == "k8s-platform-test-karpenter" && module.karpenter.node_iam_role_name == "k8s-platform-test-karpenter-node" && module.karpenter.queue_name == "k8s-platform-test-karpenter"
+    error_message = "gitops and envs/check-karpenter.sh rely on these suffixes."
+  }
+
+  assert {
+    condition     = module.karpenter.namespace == "kube-system" && module.karpenter.service_account == "karpenter"
+    error_message = "The Pod Identity association must match the ServiceAccount of the chart."
   }
 }
 
