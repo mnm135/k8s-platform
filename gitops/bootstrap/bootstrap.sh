@@ -72,7 +72,10 @@ if [ "$restored" = true ]; then
   }
 fi
 
-k -n argocd wait application/root --for=jsonpath='{.status.operationState.phase}'=Succeeded --timeout=600s
+k -n argocd wait application/root --for=jsonpath='{.status.operationState.phase}'=Succeeded --timeout=1200s
+if [ -n "$(k -n argocd get applicationsets -o name)" ]; then
+  k -n argocd wait applicationsets --all --for=condition=ResourcesUpToDate --timeout=300s
+fi
 k -n argocd wait applications --all --for=jsonpath='{.status.sync.status}'=Synced --timeout=300s
 k -n argocd wait applications --all --for=jsonpath='{.status.health.status}'=Healthy --timeout=300s
 k -n argocd get applications
