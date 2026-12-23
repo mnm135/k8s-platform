@@ -16,6 +16,7 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/${{ github.repository }}/orders
+  ECR_REPOSITORY: orders
   CHART_DIR: charts/orders
   CHART_REPO: oci://ghcr.io/${{ github.repository }}/charts
   DEV_VALUES: gitops/envs/dev/orders/values.yaml
@@ -246,6 +247,62 @@ jobs:
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
           echo "${IMAGE}:${TAG}@${digest}"
 
+  publish-ecr:
+    name: publish (ECR, ${{ matrix.env }})
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [dev, prod]
+    env:
+      ACCOUNT_ID: ${{ (matrix.env == 'dev' && secrets.AWS_DEV_ACCOUNT_ID) || (matrix.env == 'prod' && secrets.AWS_PROD_ACCOUNT_ID) || '' }}
+      TAG: ${{ needs.publish.outputs.tag }}
+      DIGEST: ${{ needs.publish.outputs.digest }}
+    steps:
+      - name: Account of the environment
+        env:
+          TARGET_ENV: ${{ matrix.env }}
+        run: |
+          [[ "$ACCOUNT_ID" =~ ^[0-9]{12}$ ]] || { echo "::error::the account ID secret of ${TARGET_ENV} is missing or not a 12-digit ID"; exit 1; }
+          echo "REGISTRY=${ACCOUNT_ID}.dkr.ecr.eu-north-1.amazonaws.com" >> "$GITHUB_ENV"
+      - name: AWS credentials (push role)
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::${{ env.ACCOUNT_ID }}:role/github-ecr-push
+          role-session-name: gha-ecr-push-${{ github.run_id }}
+          aws-region: eu-north-1
+          mask-aws-account-id: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to ECR
+        run: aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+      - name: Copy the image from GHCR
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::unexpected digest '${DIGEST}'"; exit 1; }
+          ecr_digest() {
+            aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids "imageTag=${TAG}" \
+              --query 'imageDetails[0].imageDigest' --output text
+          }
+          if out=$(ecr_digest 2>&1); then
+            echo "${ECR_REPOSITORY}:${TAG} already exists, skipping the copy."
+          elif grep -qF ImageNotFoundException <<<"$out"; then
+            # One source that is an index is copied as it is, so the digest stays the same.
+            docker buildx imagetools create --tag "${REGISTRY}/${ECR_REPOSITORY}:${TAG}" "${IMAGE}@${DIGEST}"
+            out=$(ecr_digest)
+          else
+            echo "$out"
+            echo "::error::Cannot tell whether ${ECR_REPOSITORY}:${TAG} exists; run the job again."
+            exit 1
+          fi
+          if [ "$out" != "$DIGEST" ]; then
+            echo "::error::${ECR_REPOSITORY}:${TAG} is ${out} in ECR but ${DIGEST} in GHCR."
+            exit 1
+          fi
+          echo "${ECR_REPOSITORY}:${TAG}@${DIGEST}"
+
   publish-chart:
     name: publish chart (GHCR)
     needs: [go, manifests, secrets, image]
@@ -305,7 +362,7 @@ jobs:
 
   bump-dev:
     name: bump dev (pull request)
-    needs: [publish, publish-chart]
+    needs: [publish, publish-ecr, publish-chart]
     runs-on: ubuntu-24.04
     environment: release # holds the release bot key, main only
     timeout-minutes: 10
