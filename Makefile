@@ -162,7 +162,7 @@ lint: ## Run pre-commit hooks (incl. Terraform: fmt, validate, tflint, Checkov) 
 	  command -v $$t >/dev/null || { echo "make lint needs '$$t' on PATH (see README)."; exit 1; }; \
 	done
 	pre-commit run --all-files
-	kubeconform -strict -summary -kubernetes-version 1.35.0 \
+	kubeconform -strict -summary -kubernetes-version 1.36.0 \
 	  -schema-location default -schema-location '$(CRD_SCHEMAS)' \
 	  -ignore-filename-pattern 'values\.yaml$$' -ignore-filename-pattern '^gitops/envs/' \
 	  -ignore-filename-pattern 'kustomization\.yaml$$' \
@@ -174,7 +174,7 @@ lint: ## Run pre-commit hooks (incl. Terraform: fmt, validate, tflint, Checkov) 
 	    echo "$$file is not listed in its kustomization.yaml"; exit 1; }; \
 	done
 	infra/terraform/envs/check-karpenter.sh
-	@set -e -o pipefail; for target in local:1.35.0 eks-dev:1.36.0; do \
+	@set -e -o pipefail; for target in local:1.36.0 eks-dev:1.36.0; do \
 	  echo "gitops/apps/$${target%%:*}:"; \
 	  kubectl kustomize gitops/apps/$${target%%:*} | kubeconform -strict -summary \
 	    -kubernetes-version $${target##*:} -schema-location default -schema-location '$(CRD_SCHEMAS)'; \
@@ -184,5 +184,5 @@ lint: ## Run pre-commit hooks (incl. Terraform: fmt, validate, tflint, Checkov) 
 	  env=$$(basename $$(dirname $$(dirname $$values))); echo "orders-$$env:"; \
 	  helm lint --strict $(ORDERS_CHART) --values $$values --quiet; \
 	  helm template orders $(ORDERS_CHART) --namespace orders-$$env --values $$values | kubeconform -strict -summary \
-	    -kubernetes-version 1.35.0 -schema-location default -schema-location '$(CRD_SCHEMAS)'; \
+	    -kubernetes-version 1.36.0 -schema-location default -schema-location '$(CRD_SCHEMAS)'; \
 	done
