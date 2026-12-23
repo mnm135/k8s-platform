@@ -24,3 +24,9 @@ variable "owner" {
   type        = string
   default     = "platform"
 }
+
+variable "github_oidc_subject_prefix" {
+  description = "Start of the OIDC sub claim of this repository's workflows (immutable form, same value as in the bootstrap stack)."
+  type        = string
+  default     = "repo:mnm135@14141117/k8s-platform@1488690542"
+}
