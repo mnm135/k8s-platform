@@ -32,27 +32,12 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: kube-system
-  # The chart generates a new webhook certificate on every render. The first one stays.
-  ignoreDifferences:
-    - kind: Secret
-      name: aws-load-balancer-tls
-      namespace: kube-system
-      jsonPointers: [/data]
-    - group: admissionregistration.k8s.io
-      kind: MutatingWebhookConfiguration
-      name: aws-load-balancer-webhook
-      jqPathExpressions: ['.webhooks[].clientConfig.caBundle']
-    - group: admissionregistration.k8s.io
-      kind: ValidatingWebhookConfiguration
-      name: aws-load-balancer-webhook
-      jqPathExpressions: ['.webhooks[].clientConfig.caBundle']
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
     syncOptions:
       - ServerSideApply=true
-      - RespectIgnoreDifferences=true
     retry:
       limit: 5
       backoff: { duration: 10s, factor: 2, maxDuration: 3m }
