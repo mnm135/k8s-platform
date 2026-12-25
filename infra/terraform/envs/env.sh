@@ -74,8 +74,9 @@ bootstrap_argocd() {
   KUBECONFIG="$kubeconfig" ../../../gitops/bootstrap/bootstrap.sh "$context"
 }
 
-release_cluster_resources() {
+check_cluster_cleanup() {
   local found status
+  cleanup=false
   found=$(aws eks list-clusters --region "$region" --query "clusters[?@=='${cluster}']" --output text) || exit 1
   [ -n "$found" ] || return 0
   status=$(aws eks describe-cluster --region "$region" --name "$cluster" --query cluster.status --output text) || exit 1
@@ -102,7 +103,14 @@ EOF
     exit 1
   fi
 
-  KUBECONFIG="$kubeconfig" ./release-cluster-resources.sh "$context"
+  confirmed_list=$(mktemp)
+  trap 'rm -f "$confirmed_list"' EXIT
+  KUBECONFIG="$kubeconfig" ./release-cluster-resources.sh check "$context" "$confirmed_list"
+  cleanup=true
+}
+
+release_cluster_resources() {
+  KUBECONFIG="$kubeconfig" ./release-cluster-resources.sh release "$context" "$confirmed_list"
 }
 
 stop_on_karpenter_instances() {
@@ -157,13 +165,80 @@ delete_late_log_group() {
   aws logs delete-log-group --region "$region" --log-group-name "$group"
 }
 
+init_stack() {
+  terraform -chdir="${env}/${1}" init -input=false -reconfigure -lockfile=readonly \
+    -backend-config="bucket=${state_bucket}" >/dev/null
+}
+
 run_stack() {
   local stack=$1
   shift
   echo ">> envs/${env}/${stack}: terraform $*"
-  terraform -chdir="${env}/${stack}" init -input=false -reconfigure -lockfile=readonly \
-    -backend-config="bucket=${state_bucket}" >/dev/null
+  init_stack "$stack" || return 1
   terraform -chdir="${env}/${stack}" "$@" -lock-timeout=5m
+}
+
+gateway_alb() {
+  aws elbv2 describe-load-balancers --region "$region" \
+    --query "LoadBalancers[?LoadBalancerName=='${cluster}'].LoadBalancerArn" --output text
+}
+
+wait_for_gateway() {
+  echo ">> Waiting for the load balancer of the Gateway"
+  KUBECONFIG="$kubeconfig" kubectl --context "$context" -n gateway wait \
+    gateways.gateway.networking.k8s.io/platform --for=condition=Programmed --timeout=10m || {
+    echo "The Gateway has no load balancer. See: kubectl -n gateway describe gateway platform" >&2
+    exit 1
+  }
+  aws elbv2 wait load-balancer-available --region "$region" --names "$cluster"
+}
+
+upload_frontend() {
+  local bucket
+  bucket=$(terraform -chdir="${env}/edge" output -raw frontend_bucket)
+  echo ">> Uploading the frontend"
+  aws s3 cp ../../../apps/orders/index.html "s3://${bucket}/index.html" --region "$region" \
+    --content-type "text/html; charset=utf-8" --cache-control no-cache
+}
+
+plan_edge() {
+  local alb
+  alb=$(gateway_alb)
+  if [ -z "$alb" ]; then
+    echo ">> envs/${env}/edge: skipped, the load balancer is not there"
+    return 0
+  fi
+  run_stack edge plan
+}
+
+destroy_edge() {
+  local state alb
+  init_stack edge
+  state=$(terraform -chdir="${env}/edge" state pull)
+  if ! grep -q '"mode": "managed"' <<<"$state"; then
+    echo ">> envs/${env}/edge: skipped, nothing in its state"
+    return 0
+  fi
+  alb=$(gateway_alb)
+  if [ -n "$alb" ]; then
+    run_stack edge destroy
+  else
+    # The stack looks the load balancer up, so a refresh would fail without it.
+    run_stack edge destroy -refresh=false
+  fi
+}
+
+explain_cloudfront_group() {
+  local group
+  group=$(aws ec2 describe-security-groups --region "$region" \
+    --filters "Name=group-name,Values=CloudFront-VPCOrigins-Service-SG" \
+    --query 'SecurityGroups[].GroupId' --output text) || return 0
+  [ -n "$group" ] || return 0
+  cat >&2 <<EOF
+The security group that CloudFront made for its VPC origin is still there: ${group}
+It is managed by AWS and blocks the deletion of the VPC. If Terraform stopped at the VPC, wait until
+CloudFront removes it and run make aws-destroy ENV=${env} again.
+EOF
 }
 
 leftovers() {
@@ -182,7 +257,7 @@ leftovers() {
     fi
   }
 
-  echo ">> Resources billed by the hour in ${region}:"
+  echo ">> Resources billed by the hour in ${region}, and CloudFront:"
   check "NAT gateways" ec2 describe-nat-gateways \
     --filter Name=state,Values=pending,available,deleting,failed --query 'NatGateways[].NatGatewayId'
   check "Elastic IPs" ec2 describe-addresses --query 'Addresses[].AllocationId'
@@ -198,6 +273,9 @@ leftovers() {
     --query 'LoadBalancerDescriptions[].LoadBalancerName'
   check "EKS clusters" eks list-clusters --query 'clusters[]'
   check "RDS instances" rds describe-db-instances --query 'DBInstances[].DBInstanceIdentifier'
+  check "CloudFront distributions" cloudfront list-distributions --query 'DistributionList.Items[].Id'
+  check "CloudFront VPC origins" cloudfront list-vpc-origins --query 'VpcOriginList.Items[].Id'
+  region=us-east-1 check "CloudFront web ACLs" wafv2 list-web-acls --scope CLOUDFRONT --query 'WebACLs[].Name'
 
   if [ "$found" -ne 0 ]; then
     return 1
@@ -211,20 +289,31 @@ case "$command" in
     for stack in "${stacks[@]}"; do
       skip_without_network "$stack" || run_stack "$stack" plan
     done
+    plan_edge
     ;;
   up)
     require_tools kubectl helm
     allow_current_ip
     for stack in "${stacks[@]}"; do run_stack "$stack" apply; done
     bootstrap_argocd
+    wait_for_gateway
+    run_stack edge apply
+    upload_frontend
+    url=$(terraform -chdir="${env}/edge" output -raw url)
+    echo ">> ${url}"
     echo ">> ${env} is up and billed by the hour until: make aws-destroy ENV=${env}"
     ;;
   destroy)
-    release_cluster_resources
+    check_cluster_cleanup
+    [ "$cleanup" = true ] || stop_on_karpenter_instances
+    destroy_edge
+    [ "$cleanup" = false ] || release_cluster_resources
     stop_on_karpenter_instances
-    for ((i = ${#stacks[@]} - 1; i >= 0; i--)); do
-      skip_without_network "${stacks[$i]}" || run_stack "${stacks[$i]}" destroy
-    done
+    skip_without_network eks || run_stack eks destroy
+    run_stack network destroy || {
+      explain_cloudfront_group
+      exit 1
+    }
     delete_late_log_group
     leftovers || {
       echo "Something billed by the hour is still there (see above)." >&2

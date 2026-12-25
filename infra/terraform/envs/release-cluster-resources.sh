@@ -1,11 +1,19 @@
 #!/usr/bin/env bash
 # Deletes what controllers inside the cluster created in AWS (load balancers, volumes, nodes).
 # Terraform does not know these resources: they would block the VPC or stay and cost money.
-# Used by env.sh destroy, with KUBECONFIG set. Lists what will be lost and asks first.
+# Used by env.sh destroy, with KUBECONFIG set. "check" changes nothing: it lists what will be lost, asks
+# and saves the confirmed list to a file. "release" deletes, and stops before the first change if there
+# is a Service, Gateway or namespace that is not on that list.
 
 set -euo pipefail
 
-context="${1:?usage: KUBECONFIG=<file> $0 <context>}"
+mode="${1:-}"
+context="${2:-}"
+confirmed="${3:-}"
+if [[ "$mode" != check && "$mode" != release ]] || [ -z "$context" ] || [ -z "$confirmed" ]; then
+  echo "usage: KUBECONFIG=<file> $0 check|release <context> <file with the confirmed list>" >&2
+  exit 64
+fi
 
 k() { kubectl --context "$context" "$@" </dev/null; }
 
@@ -56,26 +64,51 @@ namespaces=$(sort -u <<<"$namespaces" | sed '/^$/d')
 if [ -n "$blocked" ]; then
   echo "Volume claims in namespaces that this script does not delete:" >&2
   printf '%s' "$blocked" >&2
-  echo "Delete them and the workloads that use them, then run it again. Nothing was changed." >&2
+  echo "Delete them and the workloads that use them, then run it again. Nothing was changed in the cluster." >&2
   exit 1
 fi
 
+# Nodes are left out: Karpenter replaces them all the time and they hold no data of their own.
+to_delete=$({
+  sed '/^$/d; s/^/Service /' <<<"$services"
+  sed '/^$/d; s/^/Gateway /' <<<"$gateways"
+  sed '/^$/d; s/^/Namespace /' <<<"$namespaces"
+} | LC_ALL=C sort)
+
+if [ "$mode" = release ]; then
+  new=$(LC_ALL=C comm -23 <(sed '/^$/d' <<<"$to_delete") "$confirmed")
+  if [ -n "$new" ]; then
+    echo "These appeared after the confirmation. Nothing was changed in the cluster, run destroy again:" >&2
+    echo "$new" >&2
+    exit 1
+  fi
+fi
+
 list() { if [ -n "$1" ]; then sed 's/^/  /' <<<"$1"; else echo "  none"; fi; }
-echo "This will be deleted from ${context}, and cancelling Terraform later does not bring it back:"
-echo "Load balancers (namespace, Service):"
-list "$services"
-echo "Load balancers (namespace, Gateway):"
-list "$gateways"
-echo "Whole namespaces with EVERYTHING in them (workloads, Secrets, ConfigMaps, volumes and data):"
-list "$namespaces"
-echo "Nodes of Karpenter with the pods on them (NodeClaim, node):"
-list "$nodes"
-echo "Argo CD is stopped and the PodDisruptionBudgets it manages outside kube-system are deleted as well."
-answer=""
-read -r -p "Type ${context} to continue: " answer || true
-if [ "$answer" != "$context" ]; then
-  echo "Cancelled, nothing was changed." >&2
-  exit 1
+
+confirm() {
+  echo "This will be deleted from ${context}, and cancelling Terraform later does not bring it back:"
+  echo "Load balancers (namespace, Service):"
+  list "$services"
+  echo "Load balancers (namespace, Gateway):"
+  list "$gateways"
+  echo "Whole namespaces with EVERYTHING in them (workloads, Secrets, ConfigMaps, volumes and data):"
+  list "$namespaces"
+  echo "Nodes of Karpenter with the pods on them (NodeClaim, node):"
+  list "$nodes"
+  echo "Argo CD is stopped and the PodDisruptionBudgets it manages outside kube-system are deleted as well."
+  answer=""
+  read -r -p "Type ${context} to continue: " answer || true
+  if [ "$answer" != "$context" ]; then
+    echo "Cancelled, nothing was changed." >&2
+    exit 1
+  fi
+  sed '/^$/d' <<<"$to_delete" >"$confirmed"
+}
+
+if [ "$mode" = check ]; then
+  confirm
+  exit 0
 fi
 
 # Without this Argo CD would recreate everything deleted below.
