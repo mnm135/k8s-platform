@@ -51,6 +51,15 @@ for app in gitops/apps/eks-*/aws-load-balancer-controller.yaml; do
   expect "${app} VPC tag" "$vpc" "$(values Name "$app")"
   expect "${class} security group" "${cluster}-alb" \
     "$(awk '/securityGroups:/ {f=1; next} f {print $2; exit}' "$class")"
+
+  network="infra/terraform/envs/${env}/network/main.tf"
+  first=$(sed -n 's/^  load_balancer_subnets *= .*, 8, \([0-9]*\) + i.*/\1/p' infra/terraform/modules/network/main.tf)
+  prefix=$(sed -n 's/^  vpc_cidr *= *"\([0-9]*\.[0-9]*\)\..*/\1/p' "$network")
+  zones=$(sed -n 's/^  azs *= *//p' "$network" | tr ',' '\n' | grep -c '"' || true)
+  ranges=$(for ((i = 0; i < zones; i++)); do echo "${prefix}.$((first + i)).0/24"; done)
+  for policy in gitops/platform/*/eks-"${env}"/allow-from-alb.yaml; do
+    expect "${policy} subnets of the ALB" "$ranges" "$(sed -n 's/.*cidr: \([0-9./]*\).*/\1/p' "$policy")"
+  done
 done
 
 exit "$failed"

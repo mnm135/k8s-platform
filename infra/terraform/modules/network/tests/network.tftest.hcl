@@ -49,6 +49,33 @@ run "one_shared_nat_gateway" {
     condition     = output.isolated_subnet_cidrs == tolist(["10.10.100.0/24", "10.10.101.0/24"])
     error_message = "Unexpected isolated subnet ranges."
   }
+
+  assert {
+    condition     = output.load_balancer_subnet_cidrs == tolist(["10.10.104.0/24", "10.10.105.0/24"])
+    error_message = "Unexpected load balancer subnet ranges."
+  }
+}
+
+run "keeps_the_load_balancer_apart_from_the_pods" {
+  assert {
+    condition = alltrue([
+      for subnet in aws_subnet.load_balancer :
+      subnet.tags["kubernetes.io/role/internal-elb"] == "1" && subnet.tags["tier"] != "private" && !contains(keys(subnet.tags), "karpenter.sh/discovery")
+    ])
+    error_message = "The controller has to find these subnets; Karpenter and the EKS stack (tier = private) must not."
+  }
+
+  assert {
+    condition = alltrue([
+      for tags in module.vpc.private_subnet_objects[*].tags : !contains(keys(tags), "kubernetes.io/role/internal-elb")
+    ])
+    error_message = "The ALB must not be placed in the subnets of the nodes and pods."
+  }
+
+  assert {
+    condition     = length(aws_route_table_association.load_balancer) == length(var.azs)
+    error_message = "Every load balancer subnet needs the route table without a way out of the VPC."
+  }
 }
 
 run "nat_gateway_per_zone" {

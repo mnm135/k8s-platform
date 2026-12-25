@@ -3,6 +3,8 @@ locals {
   public_subnets   = [for i in range(length(var.azs)) : cidrsubnet(var.vpc_cidr, 8, 96 + i)]
   isolated_subnets = [for i in range(length(var.azs)) : cidrsubnet(var.vpc_cidr, 8, 100 + i)]
 
+  load_balancer_subnets = [for i in range(length(var.azs)) : cidrsubnet(var.vpc_cidr, 8, 104 + i)]
+
   postgres_port = 5432
 }
 
@@ -25,9 +27,8 @@ module "vpc" {
   one_nat_gateway_per_az = var.nat_gateway_per_az
 
   private_subnet_tags = {
-    tier                              = "private"
-    "kubernetes.io/role/internal-elb" = "1"
-    "karpenter.sh/discovery"          = var.cluster_name
+    tier                     = "private"
+    "karpenter.sh/discovery" = var.cluster_name
   }
 
   # No kubernetes.io/role/elb tag, because the load balancer is internal (behind
@@ -62,6 +63,33 @@ module "vpc" {
   manage_default_security_group  = true
   default_security_group_ingress = []
   default_security_group_egress  = []
+}
+
+resource "aws_subnet" "load_balancer" {
+  count = length(var.azs)
+
+  vpc_id            = module.vpc.vpc_id
+  availability_zone = var.azs[count.index]
+  cidr_block        = local.load_balancer_subnets[count.index]
+
+  tags = {
+    Name                              = "${var.name}-load-balancer-${var.azs[count.index]}"
+    tier                              = "load-balancer"
+    "kubernetes.io/role/internal-elb" = "1"
+  }
+}
+
+resource "aws_route_table" "load_balancer" {
+  vpc_id = module.vpc.vpc_id
+
+  tags = { Name = "${var.name}-load-balancer" }
+}
+
+resource "aws_route_table_association" "load_balancer" {
+  count = length(var.azs)
+
+  subnet_id      = aws_subnet.load_balancer[count.index].id
+  route_table_id = aws_route_table.load_balancer.id
 }
 
 data "aws_region" "current" {}

@@ -10,7 +10,7 @@ spec:
     - Ingress
   ingress:
     - from:
-        - ipBlock: { cidr: 10.10.0.0/19 }
-        - ipBlock: { cidr: 10.10.32.0/19 }
+        - ipBlock: { cidr: 10.10.104.0/24 }
+        - ipBlock: { cidr: 10.10.105.0/24 }
       ports:
         - { protocol: TCP, port: 9898 }

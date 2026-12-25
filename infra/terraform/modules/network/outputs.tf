@@ -4,7 +4,7 @@ output "vpc_id" {
 }
 
 output "private_subnet_cidrs" {
-  description = "Ranges of the private subnets (nodes, pods, internal ALB)."
+  description = "Ranges of the private subnets (nodes, pods)."
   value       = module.vpc.private_subnets_cidr_blocks
 }
 
@@ -16,6 +16,11 @@ output "public_subnet_cidrs" {
 output "isolated_subnet_cidrs" {
   description = "Ranges of the isolated subnets (RDS)."
   value       = module.vpc.intra_subnets_cidr_blocks
+}
+
+output "load_balancer_subnet_cidrs" {
+  description = "Ranges of the subnets of the internal ALB."
+  value       = tolist(aws_subnet.load_balancer[*].cidr_block)
 }
 
 output "nat_public_ips" {
