@@ -28,7 +28,7 @@ func TestCreateOrderRejectsInvalidBody(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			newTestMux().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/orders", strings.NewReader(body)))
+			newTestMux().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/orders", strings.NewReader(body)))
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
 			}
@@ -39,7 +39,7 @@ func TestCreateOrderRejectsInvalidBody(t *testing.T) {
 func TestCreateOrderRejectsLargeBody(t *testing.T) {
 	body := `{"item": "` + strings.Repeat("a", maxBodyBytes) + `"}`
 	rec := httptest.NewRecorder()
-	newTestMux().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/orders", strings.NewReader(body)))
+	newTestMux().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/orders", strings.NewReader(body)))
 	if rec.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusRequestEntityTooLarge)
 	}
@@ -68,10 +68,13 @@ func TestIndexPage(t *testing.T) {
 }
 
 func TestUnknownPathIsNotFound(t *testing.T) {
-	rec := httptest.NewRecorder()
-	newTestMux().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/nope", nil))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusNotFound)
+	// The API lives only under /api: CloudFront sends every other path to the static frontend.
+	for _, path := range []string{"/nope", "/orders", "/api"} {
+		rec := httptest.NewRecorder()
+		newTestMux().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s: status = %d, want %d", path, rec.Code, http.StatusNotFound)
+		}
 	}
 }
 

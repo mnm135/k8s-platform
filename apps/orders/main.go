@@ -238,7 +238,7 @@ func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, js jetstream.JetStream) {
 		w.Write(indexHTML)
 	})
 
-	mux.HandleFunc("GET /orders", instrument("list", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/orders", instrument("list", func(w http.ResponseWriter, r *http.Request) {
 		rows, err := db.Query(r.Context(), `SELECT id, item, status, created_at FROM orders ORDER BY id DESC LIMIT 20`)
 		if err != nil {
 			httpError(w, err)
@@ -257,7 +257,7 @@ func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, js jetstream.JetStream) {
 		writeJSON(w, http.StatusOK, orders)
 	}))
 
-	mux.HandleFunc("POST /orders", instrument("create", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/orders", instrument("create", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Item string `json:"item"`
 		}

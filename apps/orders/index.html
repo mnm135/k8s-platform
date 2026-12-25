@@ -23,7 +23,7 @@
   <script>
     const rows = document.getElementById("rows");
     async function load() {
-      const res = await fetch("/orders");
+      const res = await fetch("/api/orders");
       if (!res.ok) return;
       rows.replaceChildren(...(await res.json()).map(o => {
         const tr = document.createElement("tr");
@@ -39,8 +39,8 @@
     document.getElementById("f").addEventListener("submit", async e => {
       e.preventDefault();
       const item = document.getElementById("item");
-      await fetch("/orders", { method: "POST", headers: { "Content-Type": "application/json" },
-                               body: JSON.stringify({ item: item.value }) });
+      await fetch("/api/orders", { method: "POST", headers: { "Content-Type": "application/json" },
+                                   body: JSON.stringify({ item: item.value }) });
       item.value = "";
       load();
     });
