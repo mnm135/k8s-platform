@@ -24,7 +24,7 @@
   <script>
     const rows = document.getElementById("rows");
     async function load() {
-      const res = await fetch("/orders");
+      const res = await fetch("/api/orders");
       if (!res.ok) return;
       rows.replaceChildren(...(await res.json()).map(o => {
         const tr = document.createElement("tr");
@@ -42,8 +42,8 @@
       const item = document.getElementById("item");
       const error = document.getElementById("error");
       try {
-        const res = await fetch("/orders", { method: "POST", headers: { "Content-Type": "application/json" },
-                                             body: JSON.stringify({ item: item.value }) });
+        const res = await fetch("/api/orders", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                 body: JSON.stringify({ item: item.value }) });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         item.value = "";
         error.textContent = "";
