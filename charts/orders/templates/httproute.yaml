@@ -16,8 +16,6 @@ spec:
     - matches:
         - path: { type: Exact, value: / }
         - path: { type: PathPrefix, value: /api/orders }
-        # Old path, kept while clients move to /api/orders.
-        - path: { type: PathPrefix, value: /orders }
       backendRefs:
         - name: {{ .Release.Name }}-api
           port: 80

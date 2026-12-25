@@ -68,20 +68,12 @@ func TestIndexPage(t *testing.T) {
 }
 
 func TestUnknownPathIsNotFound(t *testing.T) {
-	rec := httptest.NewRecorder()
-	newTestMux().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/nope", nil))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusNotFound)
-	}
-}
-
-// Both paths must work until every client uses /api/orders.
-func TestOrdersPaths(t *testing.T) {
-	for _, path := range []string{"/api/orders", "/orders"} {
-		for _, method := range []string{http.MethodGet, http.MethodPost} {
-			if _, pattern := newTestMux().Handler(httptest.NewRequest(method, path, nil)); pattern != method+" "+path {
-				t.Errorf("%s %s is served by %q", method, path, pattern)
-			}
+	// The API lives only under /api: on EKS CloudFront sends every other path to the static frontend.
+	for _, path := range []string{"/nope", "/orders", "/api"} {
+		rec := httptest.NewRecorder()
+		newTestMux().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s: status = %d, want %d", path, rec.Code, http.StatusNotFound)
 		}
 	}
 }

@@ -238,7 +238,7 @@ func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, js jetstream.JetStream) {
 		w.Write(indexHTML)
 	})
 
-	list := instrument("list", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/orders", instrument("list", func(w http.ResponseWriter, r *http.Request) {
 		rows, err := db.Query(r.Context(), `SELECT id, item, status, created_at FROM orders ORDER BY id DESC LIMIT 20`)
 		if err != nil {
 			httpError(w, err)
@@ -255,9 +255,9 @@ func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, js jetstream.JetStream) {
 			orders = append(orders, o)
 		}
 		writeJSON(w, http.StatusOK, orders)
-	})
+	}))
 
-	create := instrument("create", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/orders", instrument("create", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Item string `json:"item"`
 		}
@@ -282,13 +282,7 @@ func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, js jetstream.JetStream) {
 			return
 		}
 		writeJSON(w, http.StatusCreated, o)
-	})
-
-	// /orders is the old path, kept while clients move to /api/orders (ADR 0029).
-	for _, path := range []string{"/api/orders", "/orders"} {
-		mux.HandleFunc("GET "+path, list)
-		mux.HandleFunc("POST "+path, create)
-	}
+	}))
 }
 
 func startWorker(ctx context.Context, db *pgxpool.Pool, js jetstream.JetStream, work time.Duration) (jetstream.ConsumeContext, error) {
