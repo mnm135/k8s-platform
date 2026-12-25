@@ -257,7 +257,7 @@ leftovers() {
     fi
   }
 
-  echo ">> Resources billed by the hour in ${region}, and CloudFront:"
+  echo ">> Resources billed by the hour in ${region}, CloudFront and its web ACLs (us-east-1):"
   check "NAT gateways" ec2 describe-nat-gateways \
     --filter Name=state,Values=pending,available,deleting,failed --query 'NatGateways[].NatGatewayId'
   check "Elastic IPs" ec2 describe-addresses --query 'Addresses[].AllocationId'
