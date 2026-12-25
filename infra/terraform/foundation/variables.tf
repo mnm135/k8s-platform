@@ -115,6 +115,23 @@ variable "domain_name" {
   default     = "emazik.dev"
 }
 
+variable "delegated_zones" {
+  description = "Subdomains delegated to the workloads accounts: label below domain_name to the name servers of its zone (output zone_name_servers of envs/<env>/base)."
+  type        = map(set(string))
+  default     = {}
+
+  validation {
+    condition = alltrue(flatten([
+      for label, servers in var.delegated_zones : [
+        can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", label)),
+        length(servers) == 4,
+        [for server in servers : can(regex("^ns-[0-9]+\\.awsdns-[0-9]+\\.(com|net|org|co\\.uk)$", server))],
+      ]
+    ]))
+    error_message = "Each entry needs a single label and the four Route 53 name servers of its zone, without a trailing dot."
+  }
+}
+
 variable "trail_retention_days" {
   description = "Days the organisation trail keeps its log files in S3."
   type        = number

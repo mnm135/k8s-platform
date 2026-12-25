@@ -9,6 +9,16 @@ resource "aws_route53_zone" "root" {
   }
 }
 
+resource "aws_route53_record" "delegation" {
+  for_each = var.delegated_zones
+
+  zone_id = aws_route53_zone.root.zone_id
+  name    = "${each.key}.${var.domain_name}"
+  type    = "NS"
+  ttl     = 300
+  records = each.value
+}
+
 resource "aws_route53domains_registered_domain" "this" {
   provider = aws.us_east_1
 

@@ -118,7 +118,7 @@ test-terraform-filters: ## Run the regression tests of the filter for published 
 
 .PHONY: test-terraform
 test-terraform: ## Run the Terraform module tests against a mocked AWS provider (no account needed)
-	@set -e; for module in network eks-cluster ecr; do \
+	@set -e; for module in network eks-cluster ecr environment-dns; do \
 	  echo ">> modules/$$module"; \
 	  terraform -chdir=infra/terraform/modules/$$module init -backend=false -input=false >/dev/null; \
 	  terraform -chdir=infra/terraform/modules/$$module test; \
