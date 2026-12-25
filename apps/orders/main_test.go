@@ -13,7 +13,7 @@ import (
 )
 
 // Handlers that reject a request before touching Postgres or NATS can be tested
-// without dependencies; the full flow is covered by the load test on the cluster.
+// without dependencies; the full flow is in integration_test.go.
 func newTestMux() *http.ServeMux {
 	mux := http.NewServeMux()
 	registerAPI(mux, nil, nil)
@@ -93,9 +93,10 @@ func TestInstrumentDefaultsTo200(t *testing.T) {
 	h := instrument("implicit", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("ok"))
 	})
+	before := testutil.ToFloat64(httpRequests.WithLabelValues("implicit", "200"))
 	h(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
-	if got := testutil.ToFloat64(httpRequests.WithLabelValues("implicit", "200")); got != 1 {
-		t.Fatalf("http_requests_total{code=200} = %v, want 1", got)
+	if got := testutil.ToFloat64(httpRequests.WithLabelValues("implicit", "200")) - before; got != 1 {
+		t.Fatalf("http_requests_total{code=200} grew by %v, want 1", got)
 	}
 }
 

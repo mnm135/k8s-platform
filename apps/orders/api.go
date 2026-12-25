@@ -1,0 +1,110 @@
+package main
+
+import (
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const maxBodyBytes = 16 << 10 // an order is one short text field
+
+//go:embed index.html
+var indexHTML []byte
+
+type order struct {
+	ID        int64     `json:"id"`
+	Item      string    `json:"item"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, q queue) {
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(indexHTML)
+	})
+
+	mux.HandleFunc("GET /api/orders", instrument("list", func(w http.ResponseWriter, r *http.Request) {
+		rows, err := db.Query(r.Context(), `SELECT id, item, status, created_at FROM orders ORDER BY id DESC LIMIT 20`)
+		if err != nil {
+			httpError(w, err)
+			return
+		}
+		defer rows.Close()
+		orders := []order{}
+		for rows.Next() {
+			var o order
+			if err := rows.Scan(&o.ID, &o.Item, &o.Status, &o.CreatedAt); err != nil {
+				httpError(w, err)
+				return
+			}
+			orders = append(orders, o)
+		}
+		writeJSON(w, http.StatusOK, orders)
+	}))
+
+	mux.HandleFunc("POST /api/orders", instrument("create", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Item string `json:"item"`
+		}
+		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&in)
+		if tooLarge := new(http.MaxBytesError); errors.As(err, &tooLarge) {
+			http.Error(w, "body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		if err != nil || in.Item == "" {
+			http.Error(w, `expected JSON body {"item": "..."}`, http.StatusBadRequest)
+			return
+		}
+		o := order{Item: in.Item}
+		err = db.QueryRow(r.Context(), `INSERT INTO orders (item) VALUES ($1) RETURNING id, status, created_at`, in.Item).
+			Scan(&o.ID, &o.Status, &o.CreatedAt)
+		if err != nil {
+			httpError(w, err)
+			return
+		}
+		if err := q.Publish(r.Context(), o.ID); err != nil {
+			httpError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, o)
+	}))
+}
+
+// instrument records request count and latency per handler and status code.
+func instrument(name string, h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, code: http.StatusOK}
+		h(rec, r)
+		httpRequests.WithLabelValues(name, strconv.Itoa(rec.code)).Inc()
+		httpDuration.WithLabelValues(name).Observe(time.Since(start).Seconds())
+	}
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	code int
+}
+
+func (s *statusRecorder) WriteHeader(code int) {
+	s.code = code
+	s.ResponseWriter.WriteHeader(code)
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+func httpError(w http.ResponseWriter, err error) {
+	slog.Error("request failed", "err", err)
+	http.Error(w, "internal error", http.StatusInternalServerError)
+}

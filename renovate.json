@@ -24,7 +24,7 @@
     {
       "customType": "regex",
       "description": "Container images pinned by tag and digest outside Dockerfiles",
-      "managerFilePatterns": ["/^Makefile$/", "/^infra/kind/cluster\\.yaml$/"],
+      "managerFilePatterns": ["/^Makefile$/", "/^infra/kind/cluster\\.yaml$/", "/^apps/orders/integration_test\\.go$/"],
       "matchStrings": [
         "(?<depName>[a-z0-9][a-z0-9./-]*):(?<currentValue>[\\w.-]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],

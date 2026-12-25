@@ -12,6 +12,7 @@ ORDERS_CHART   := charts/orders
 ORDERS_SRC     := apps/orders
 # Same toolchain as the build stage of apps/orders/Dockerfile; used when Go is not installed.
 GO_IMAGE       := golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d
+GO_CACHE_VOLUME := k8s-platform-go-cache
 IMAGE_ENV      ?= dev
 ORDERS_REPO    := $(shell awk '/^image:/ {f=1; next} f && /^  repository:/ {print $$2; exit}' $(ORDERS_CHART)/values.yaml)
 ORDERS_TAG     := $(shell awk '/^image:/ {f=1; next} f && /^  tag:/ {gsub(/"/, "", $$2); print $$2; exit}' gitops/envs/$(IMAGE_ENV)/orders/values.yaml)
@@ -110,6 +111,19 @@ test: ## Run the Go unit tests of the orders app (in a container if Go is not in
 	else \
 	  docker run --rm -v "$(CURDIR)/$(ORDERS_SRC):/src" -w /src -e CGO_ENABLED=0 \
 	    $(GO_IMAGE) go test -count=1 -cover ./...; \
+	fi
+
+.PHONY: test-integration
+test-integration: ## Run all Go tests of the orders app against PostgreSQL and NATS in throwaway containers
+	@if command -v go >/dev/null 2>&1; then \
+	  cd $(ORDERS_SRC) && go test -tags=integration -count=1 -cover ./...; \
+	else \
+	  docker run --rm -v "$(CURDIR)/$(ORDERS_SRC):/src" -w /src -e CGO_ENABLED=0 \
+	    -v $(GO_CACHE_VOLUME):/go -e GOCACHE=/go/build-cache \
+	    -v /var/run/docker.sock:/var/run/docker.sock \
+	    --add-host host.docker.internal:host-gateway \
+	    -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal \
+	    $(GO_IMAGE) go test -tags=integration -count=1 -cover ./...; \
 	fi
 
 .PHONY: test-terraform-filters
