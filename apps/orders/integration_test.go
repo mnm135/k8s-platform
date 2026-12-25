@@ -43,13 +43,13 @@ var (
 
 func TestMain(m *testing.M) {
 	os.Exit(func() int {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
 
 		pg, err := testcontainers.Run(ctx, postgresImage,
 			testcontainers.WithEnv(map[string]string{"POSTGRES_PASSWORD": password}),
 			testcontainers.WithExposedPorts("5432/tcp"),
-			testcontainers.WithWaitStrategy(
+			testcontainers.WithWaitStrategyAndDeadline(2*time.Minute,
 				// The first start is the image's own initialisation, then the server restarts.
 				wait.ForLog("database system is ready to accept connections").WithOccurrence(2),
 				wait.ForListeningPort("5432/tcp")))
@@ -81,7 +81,7 @@ func runNATS(ctx context.Context) (*testcontainers.DockerContainer, error) {
 	return testcontainers.Run(ctx, natsImage,
 		testcontainers.WithCmd("-js", "--user", "test", "--pass", password),
 		testcontainers.WithExposedPorts("4222/tcp"),
-		testcontainers.WithWaitStrategy(
+		testcontainers.WithWaitStrategyAndDeadline(2*time.Minute,
 			wait.ForLog("Server is ready"), wait.ForListeningPort("4222/tcp")))
 }
 
@@ -178,12 +178,23 @@ func queueLength(t *testing.T, q *natsQueue) uint64 {
 	return s.CachedInfo().State.Msgs
 }
 
-func createOrder(db *pgxpool.Pool, q queue) *httptest.ResponseRecorder {
+func createOrder(db *pgxpool.Pool, wake chan<- struct{}) *httptest.ResponseRecorder {
 	mux := http.NewServeMux()
-	registerAPI(mux, db, q)
+	registerAPI(mux, db, wake)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/orders", strings.NewReader(`{"item": "book"}`)))
 	return rec
+}
+
+// createPublishedOrder stores an order and moves its event to the queue.
+func createPublishedOrder(t *testing.T, db *pgxpool.Pool, q queue) {
+	t.Helper()
+	if rec := createOrder(db, nil); rec.Code != http.StatusCreated {
+		t.Fatalf("POST: status = %d, want %d", rec.Code, http.StatusCreated)
+	}
+	if n, err := publishBatch(t.Context(), db, q); n != 1 || err != nil {
+		t.Fatalf("publishBatch = %d, %v; want 1", n, err)
+	}
 }
 
 func orderStatus(t *testing.T, db *pgxpool.Pool, id int64) string {
@@ -195,14 +206,14 @@ func orderStatus(t *testing.T, db *pgxpool.Pool, id int64) string {
 	return status
 }
 
-func TestSetupIsSafeInConcurrentReplicas(t *testing.T) {
+func TestQueueSetupIsSafeInConcurrentReplicas(t *testing.T) {
 	// The stream does not exist yet, and every replica has its own connection.
-	db, stream := newTestDB(t), fmt.Sprintf("test-%d", testID.Add(1))
+	stream := fmt.Sprintf("test-%d", testID.Add(1))
 	var wg sync.WaitGroup
 	for range 12 {
 		q := connectQueue(t, natsURL, stream)
 		wg.Go(func() {
-			if err := setup(t.Context(), db, q); err != nil {
+			if err := q.Setup(t.Context()); err != nil {
 				t.Error(err)
 			}
 		})
@@ -253,7 +264,7 @@ func TestMigrationAdoptsTableFromBeforeMigrations(t *testing.T) {
 		updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(t.Context(), `INSERT INTO orders (item) VALUES ('old')`); err != nil {
+	if _, err := db.Exec(t.Context(), `INSERT INTO orders (item, status) VALUES ('old', 'pending'), ('old', 'done')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrateUp(t.Context(), db.Config().ConnString(), embedded); err != nil {
@@ -261,6 +272,37 @@ func TestMigrationAdoptsTableFromBeforeMigrations(t *testing.T) {
 	}
 	if got := orderStatus(t, db, 1); got != "pending" {
 		t.Fatalf("status of the old order = %q, want pending", got)
+	}
+	var orderID int64
+	if err := db.QueryRow(t.Context(), `SELECT order_id FROM outbox`).Scan(&orderID); err != nil || orderID != 1 {
+		t.Fatalf("event for order %d, %v; want order 1", orderID, err)
+	}
+	if n := count(t, db, `SELECT count(*) FROM outbox`); n != 1 {
+		t.Fatalf("events = %d, want 1: only for the pending order", n)
+	}
+}
+
+func TestOrderBetweenTriggerAndBackfillGetsOneEvent(t *testing.T) {
+	db := newEmptyDB(t)
+	upToTrigger := map[string]string{}
+	for _, name := range []string{"000001_create_orders.up.sql", "000002_create_outbox.up.sql"} {
+		sql, err := embedded.ReadFile("migrations/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		upToTrigger[name] = string(sql)
+	}
+	if err := migrateUp(t.Context(), db.Config().ConnString(), migrations(upToTrigger)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(t.Context(), `INSERT INTO orders (item) VALUES ('old')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateUp(t.Context(), db.Config().ConnString(), embedded); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, db, `SELECT count(*) FROM outbox`); n != 1 {
+		t.Fatalf("events = %d, want 1", n)
 	}
 }
 
@@ -349,11 +391,8 @@ func TestSchemaCheck(t *testing.T) {
 
 func TestOrderGoesFromAPIToWorker(t *testing.T) {
 	db, q := newTestDB(t), newTestQueue(t)
-	if err := setup(t.Context(), db, q); err != nil {
-		t.Fatal(err)
-	}
-
-	rec := createOrder(db, q)
+	wake := outbox(t, db, q)
+	rec := createOrder(db, wake)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST: status = %d, want %d", rec.Code, http.StatusCreated)
 	}
@@ -361,9 +400,10 @@ func TestOrderGoesFromAPIToWorker(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&created); err != nil {
 		t.Fatal(err)
 	}
-	if created.Status != "pending" || queueLength(t, q) != 1 {
-		t.Fatalf("status = %q, queue length = %d, want pending and 1", created.Status, queueLength(t, q))
+	if created.Status != "pending" {
+		t.Fatalf("status = %q, want pending", created.Status)
 	}
+	eventually(t, "event in the queue", func() bool { return queueLength(t, q) == 1 })
 
 	sub := consume(t, q, processOrder(db, 0))
 	eventually(t, "order done", func() bool { return orderStatus(t, db, created.ID) == "done" })
@@ -371,7 +411,7 @@ func TestOrderGoesFromAPIToWorker(t *testing.T) {
 	stop(t, sub)
 
 	mux := http.NewServeMux()
-	registerAPI(mux, db, q)
+	registerAPI(mux, db, wake)
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/orders", nil))
 	var listed []order
@@ -385,12 +425,7 @@ func TestOrderGoesFromAPIToWorker(t *testing.T) {
 
 func TestDuplicateMessageIsHarmless(t *testing.T) {
 	db, q := newTestDB(t), newTestQueue(t)
-	if err := setup(t.Context(), db, q); err != nil {
-		t.Fatal(err)
-	}
-	if rec := createOrder(db, q); rec.Code != http.StatusCreated {
-		t.Fatalf("POST: status = %d", rec.Code)
-	}
+	createPublishedOrder(t, db, q)
 	if err := q.Publish(t.Context(), 1); err != nil {
 		t.Fatal(err)
 	}
@@ -441,12 +476,7 @@ func TestFailedMessageIsRedeliveredWithDelay(t *testing.T) {
 
 func TestWorkerCrashAfterUpdateBeforeAck(t *testing.T) {
 	db, q := newTestDB(t), newTestQueue(t)
-	if err := setup(t.Context(), db, q); err != nil {
-		t.Fatal(err)
-	}
-	if rec := createOrder(db, q); rec.Code != http.StatusCreated {
-		t.Fatalf("POST: status = %d", rec.Code)
-	}
+	createPublishedOrder(t, db, q)
 
 	crashing := connectQueue(t, natsURL, q.stream)
 	crashed := make(chan struct{})
@@ -512,43 +542,4 @@ func TestStopWaitsForMessageInProgress(t *testing.T) {
 		t.Fatal("Stop returned before the handler finished")
 	}
 	eventually(t, "queue empty", func() bool { return queueLength(t, q) == 0 })
-}
-
-func TestQueueOutage(t *testing.T) {
-	c, err := runNATS(t.Context())
-	testcontainers.CleanupContainer(t, c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	url, err := natsEndpoint(t.Context(), c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, q := newTestDB(t), connectQueue(t, url, "orders")
-	if err := setup(t.Context(), db, q); err != nil {
-		t.Fatal(err)
-	}
-	var ready atomic.Bool
-	ready.Store(true)
-	readiness := func() int {
-		rec := httptest.NewRecorder()
-		readyz(&ready, db, q)(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
-		return rec.Code
-	}
-	if got := readiness(); got != http.StatusOK {
-		t.Fatalf("readiness before the outage = %d, want 200", got)
-	}
-
-	if err := c.Stop(t.Context(), nil); err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, "not ready", func() bool { return readiness() == http.StatusServiceUnavailable })
-
-	// The gap the outbox has to close: the client gets an error, but the order is stored.
-	if rec := createOrder(db, q); rec.Code != http.StatusInternalServerError {
-		t.Fatalf("POST during the outage: status = %d, want 500", rec.Code)
-	}
-	if got := orderStatus(t, db, 1); got != "pending" {
-		t.Fatalf("status = %q, want pending", got)
-	}
 }

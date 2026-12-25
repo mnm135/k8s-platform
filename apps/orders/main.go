@@ -1,6 +1,7 @@
 // orders is a deliberately small event-driven service used to exercise the platform.
 //
-//	MODE=api     HTTP API + web page: stores an order in Postgres, publishes an event to NATS
+//	MODE=api     HTTP API + web page: stores an order and its event in Postgres,
+//	             publishes the events to NATS
 //	MODE=worker  consumes events from NATS JetStream and marks orders as done
 //	MODE=migrate applies the database migrations and exits
 //
@@ -64,13 +65,20 @@ func run(ctx context.Context) error {
 	// The server starts before the dependencies are reachable: liveness must not depend on
 	// them, or an outage of the database would restart every pod. Readiness reports them.
 	var ready atomic.Bool
+	wake := make(chan struct{}, 1)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
-	mux.HandleFunc("GET /readyz", readyz(&ready, db, q))
+	// Only the worker needs the queue to be ready. The API accepts orders without it, and the
+	// outbox keeps their events.
+	queueOK := q.Connected
+	if mode == "api" {
+		queueOK = func() bool { return true }
+	}
+	mux.HandleFunc("GET /readyz", readyz(&ready, db, queueOK))
 	mux.Handle("GET /metrics", promhttp.Handler())
 
 	if mode == "api" {
-		registerAPI(mux, db, q)
+		registerAPI(mux, db, wake)
 	}
 
 	srv := &http.Server{
@@ -85,9 +93,12 @@ func run(ctx context.Context) error {
 	go func() { serveErr <- srv.ListenAndServe() }()
 	slog.Info("listening", "mode", mode, "addr", srv.Addr)
 
-	// The queue is created idempotently by every replica, the schema by MODE=migrate; retry until both are there.
+	// The schema is created by MODE=migrate, the queue idempotently by every worker and by the outbox.
 	for !ready.Load() {
-		err := setup(ctx, db, q)
+		err := checkSchema(ctx, db)
+		if err == nil && mode == "worker" {
+			err = q.Setup(ctx)
+		}
 		if err == nil {
 			ready.Store(true)
 			break
@@ -103,10 +114,10 @@ func run(ctx context.Context) error {
 	}
 
 	var sub subscription
-	if mode == "worker" {
-		if sub, err = q.Consume(ctx, processOrder(db, work)); err != nil {
-			return err
-		}
+	if mode == "api" {
+		sub = startOutbox(ctx, db, q, wake)
+	} else if sub, err = q.Consume(ctx, processOrder(db, work)); err != nil {
+		return err
 	}
 
 	select {
@@ -117,14 +128,14 @@ func run(ctx context.Context) error {
 	}
 }
 
-// shutdown waits for requests and for the message in progress, so that run closes the
+// shutdown waits for requests and for the messages in progress, so that run closes the
 // database and queue connections only when nothing uses them any more.
 func shutdown(srv *http.Server, sub subscription) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if sub != nil {
 		if err := sub.Stop(ctx); err != nil {
-			slog.Warn("worker still busy, the message will be redelivered", "err", err)
+			slog.Warn("still busy, unfinished messages will be delivered again", "err", err)
 		}
 	}
 	if err := srv.Shutdown(ctx); err != nil {
@@ -133,21 +144,14 @@ func shutdown(srv *http.Server, sub subscription) error {
 	return nil
 }
 
-func readyz(ready *atomic.Bool, db *pgxpool.Pool, q queue) http.HandlerFunc {
+func readyz(ready *atomic.Bool, db *pgxpool.Pool, queueOK func() bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !ready.Load() || !q.Connected() || db.Ping(r.Context()) != nil {
+		if !ready.Load() || !queueOK() || db.Ping(r.Context()) != nil {
 			http.Error(w, "dependencies not ready", http.StatusServiceUnavailable)
 			return
 		}
 		w.Write([]byte("ok"))
 	}
-}
-
-func setup(ctx context.Context, db *pgxpool.Pool, q queue) error {
-	if err := checkSchema(ctx, db); err != nil {
-		return err
-	}
-	return q.Setup(ctx)
 }
 
 func env(key, def string) string {

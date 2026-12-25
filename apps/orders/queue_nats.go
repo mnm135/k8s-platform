@@ -37,7 +37,11 @@ func newNATSQueue(url, stream string) (*natsQueue, error) {
 }
 
 func natsOptions() []nats.Option {
-	opts := []nats.Option{nats.RetryOnFailedConnect(true), nats.MaxReconnects(-1)}
+	opts := []nats.Option{
+		nats.RetryOnFailedConnect(true), nats.MaxReconnects(-1),
+		// Fail at once while disconnected: a buffered message would be sent later, next to the retry.
+		nats.ReconnectBufSize(-1),
+	}
 	if user := os.Getenv("NATS_USER"); user != "" {
 		opts = append(opts, nats.UserInfo(user, os.Getenv("NATS_PASSWORD")))
 	}

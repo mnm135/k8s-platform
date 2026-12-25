@@ -15,4 +15,11 @@ var (
 	ordersProcessed = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "orders_processed_total", Help: "Orders processed by the worker.",
 	})
+	// Every API replica reports the same table, so aggregate with max, not sum.
+	outboxPending = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "orders_outbox_pending", Help: "Events waiting in the outbox table.",
+	})
+	outboxOldest = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "orders_outbox_oldest_seconds", Help: "Age of the oldest event in the outbox table.",
+	})
 )

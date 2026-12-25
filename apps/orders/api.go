@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -24,7 +25,8 @@ type order struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, q queue) {
+// registerAPI signals wake after storing an order, so its event does not wait for the next poll.
+func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, wake chan<- struct{}) {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(indexHTML)
@@ -63,15 +65,23 @@ func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, q queue) {
 			return
 		}
 		o := order{Item: in.Item}
-		err = db.QueryRow(r.Context(), `INSERT INTO orders (item) VALUES ($1) RETURNING id, status, created_at`, in.Item).
-			Scan(&o.ID, &o.Status, &o.CreatedAt)
+		// One transaction: there is never an order without its event or an event without its order.
+		err = pgx.BeginFunc(r.Context(), db, func(tx pgx.Tx) error {
+			err := tx.QueryRow(r.Context(), `INSERT INTO orders (item) VALUES ($1) RETURNING id, status, created_at`, in.Item).
+				Scan(&o.ID, &o.Status, &o.CreatedAt)
+			if err != nil {
+				return err
+			}
+			_, err = tx.Exec(r.Context(), `INSERT INTO outbox (order_id) VALUES ($1)`, o.ID)
+			return err
+		})
 		if err != nil {
 			httpError(w, err)
 			return
 		}
-		if err := q.Publish(r.Context(), o.ID); err != nil {
-			httpError(w, err)
-			return
+		select {
+		case wake <- struct{}{}:
+		default:
 		}
 		writeJSON(w, http.StatusCreated, o)
 	}))
