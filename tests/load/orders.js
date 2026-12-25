@@ -43,7 +43,7 @@ export const options = {
 
 export function createOrder() {
   const res = http.post(
-    `${BASE_URL}/api/orders`,
+    `${BASE_URL}/orders`,
     JSON.stringify({ item: `k6-${__VU}-${__ITER}` }),
     { headers: { 'Content-Type': 'application/json' }, tags: { name: 'create' } },
   );
@@ -54,6 +54,6 @@ export function createOrder() {
 }
 
 export function listOrders() {
-  const res = http.get(`${BASE_URL}/api/orders`, { tags: { name: 'list' } });
+  const res = http.get(`${BASE_URL}/orders`, { tags: { name: 'list' } });
   check(res, { 'list: status 200': (r) => r.status === 200 });
 }

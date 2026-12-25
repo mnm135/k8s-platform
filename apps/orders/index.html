@@ -7,7 +7,7 @@
     body { font-family: system-ui, sans-serif; max-width: 640px; margin: 3rem auto; padding: 0 1rem; }
     table { width: 100%; border-collapse: collapse; margin-top: 1.5rem; }
     th, td { text-align: left; padding: .4rem; border-bottom: 1px solid #ddd; }
-    .pending { color: #b45309; } .done { color: #15803d; }
+    .pending { color: #b45309; } .done { color: #15803d; } #error { color: #b91c1c; }
   </style>
 </head>
 <body>
@@ -16,6 +16,7 @@
     <input id="item" placeholder="Item" required>
     <button>Place order</button>
   </form>
+  <p id="error" role="alert"></p>
   <table>
     <thead><tr><th>#</th><th>Item</th><th>Status</th></tr></thead>
     <tbody id="rows"></tbody>
@@ -23,7 +24,7 @@
   <script>
     const rows = document.getElementById("rows");
     async function load() {
-      const res = await fetch("/api/orders");
+      const res = await fetch("/orders");
       if (!res.ok) return;
       rows.replaceChildren(...(await res.json()).map(o => {
         const tr = document.createElement("tr");
@@ -39,10 +40,17 @@
     document.getElementById("f").addEventListener("submit", async e => {
       e.preventDefault();
       const item = document.getElementById("item");
-      await fetch("/api/orders", { method: "POST", headers: { "Content-Type": "application/json" },
-                                   body: JSON.stringify({ item: item.value }) });
-      item.value = "";
-      load();
+      const error = document.getElementById("error");
+      try {
+        const res = await fetch("/orders", { method: "POST", headers: { "Content-Type": "application/json" },
+                                             body: JSON.stringify({ item: item.value }) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        item.value = "";
+        error.textContent = "";
+        load();
+      } catch (err) {
+        error.textContent = `Order not placed (${err.message}). Try again.`;
+      }
     });
     load();
     setInterval(load, 2000);
