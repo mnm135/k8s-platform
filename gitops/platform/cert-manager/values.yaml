@@ -8,16 +8,51 @@ config:
   kind: ControllerConfiguration
   enableGatewayAPI: true
 
+tolerations:
+  - { key: CriticalAddonsOnly, operator: Exists }
+affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - { key: karpenter.sh/nodepool, operator: DoesNotExist }
+
 resources:
   requests: { cpu: 25m, memory: 64Mi }
   limits: { memory: 256Mi }
 
 webhook:
+  tolerations:
+    - { key: CriticalAddonsOnly, operator: Exists }
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - { key: karpenter.sh/nodepool, operator: DoesNotExist }
   resources:
     requests: { cpu: 10m, memory: 32Mi }
     limits: { memory: 128Mi }
 
 cainjector:
+  tolerations:
+    - { key: CriticalAddonsOnly, operator: Exists }
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - { key: karpenter.sh/nodepool, operator: DoesNotExist }
   resources:
     requests: { cpu: 10m, memory: 64Mi }
     limits: { memory: 256Mi }
+
+startupapicheck:
+  tolerations:
+    - { key: CriticalAddonsOnly, operator: Exists }
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - { key: karpenter.sh/nodepool, operator: DoesNotExist }
