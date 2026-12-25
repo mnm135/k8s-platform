@@ -118,7 +118,14 @@ variable "domain_name" {
 variable "delegated_zones" {
   description = "Subdomains delegated to the workloads accounts: label below domain_name to the name servers of its zone (output zone_name_servers of envs/<env>/base)."
   type        = map(set(string))
-  default     = {}
+  default = {
+    dev = [
+      "ns-1366.awsdns-42.org",
+      "ns-1590.awsdns-06.co.uk",
+      "ns-407.awsdns-50.com",
+      "ns-880.awsdns-46.net",
+    ]
+  }
 
   validation {
     condition = alltrue(flatten([
