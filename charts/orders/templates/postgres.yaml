@@ -8,7 +8,7 @@ metadata:
   labels:
     {{- include "orders.labels" . | nindent 4 }}
   annotations:
-    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/sync-wave: "-2"
 spec:
   instances: {{ .Values.postgres.instances }}
   enablePDB: {{ gt (int .Values.postgres.instances) 1 }}

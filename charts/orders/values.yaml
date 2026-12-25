@@ -42,6 +42,13 @@ worker:
     requests: { cpu: 20m, memory: 32Mi }
     limits: { memory: 128Mi }
 
+migrations:
+  activeDeadlineSeconds: 300
+  backoffLimit: 0
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
 rollingUpdate:
   minReadySeconds: 5
   progressDeadlineSeconds: 180
