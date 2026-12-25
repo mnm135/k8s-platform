@@ -173,7 +173,7 @@ lint: ## Run pre-commit hooks (incl. Terraform: fmt, validate, tflint, Checkov) 
 	  grep -qxF "  - $$name" "$$(dirname $$file)/kustomization.yaml" || { \
 	    echo "$$file is not listed in its kustomization.yaml"; exit 1; }; \
 	done
-	infra/terraform/envs/check-karpenter.sh
+	infra/terraform/envs/check-gitops-names.sh
 	@set -e -o pipefail; for target in local:1.36.0 eks-dev:1.36.0; do \
 	  echo "gitops/apps/$${target%%:*}:"; \
 	  kubectl kustomize gitops/apps/$${target%%:*} | kubeconform -strict -summary \

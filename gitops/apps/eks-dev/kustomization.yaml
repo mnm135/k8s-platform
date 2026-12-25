@@ -2,6 +2,11 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../base
+  - admission-policies.yaml
+  - alb-gateway.yaml
+  - aws-load-balancer-controller.yaml
+  - gateway-api.yaml
   - karpenter-nodes.yaml
   - karpenter.yaml
+  - podinfo.yaml
   - storage.yaml

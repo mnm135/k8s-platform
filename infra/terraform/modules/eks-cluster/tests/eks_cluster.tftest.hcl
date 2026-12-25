@@ -98,12 +98,40 @@ run "tags_what_terraform_does_not_create" {
 run "derives_the_karpenter_names_from_the_cluster_name" {
   assert {
     condition     = module.karpenter.iam_role_name == "k8s-platform-test-karpenter" && module.karpenter.instance_profile_name == "k8s-platform-test-karpenter-node" && module.karpenter.queue_name == "k8s-platform-test-karpenter"
-    error_message = "gitops and envs/check-karpenter.sh rely on these suffixes."
+    error_message = "gitops and envs/check-gitops-names.sh rely on these suffixes."
   }
 
   assert {
     condition     = module.karpenter.namespace == "kube-system" && module.karpenter.service_account == "karpenter"
     error_message = "The Pod Identity association must match the ServiceAccount of the chart."
+  }
+}
+
+run "keeps_the_load_balancer_internal" {
+  assert {
+    condition = jsondecode(aws_iam_role_policy.deny_public_load_balancers.policy).Statement == [{
+      Sid       = "DenyPublicLoadBalancers"
+      Effect    = "Deny"
+      Action    = "elasticloadbalancing:CreateLoadBalancer"
+      Resource  = "*"
+      Condition = { StringNotEquals = { "elasticloadbalancing:Scheme" = "internal" } }
+    }]
+    error_message = "The controller may only create internal load balancers, also when the scheme is missing."
+  }
+
+  assert {
+    condition     = aws_iam_role_policy.deny_public_load_balancers.role == aws_iam_role_policy.load_balancer_controller.role
+    error_message = "The Deny must be on the role of the controller."
+  }
+
+  assert {
+    condition     = aws_eks_pod_identity_association.load_balancer_controller.namespace == "kube-system" && aws_eks_pod_identity_association.load_balancer_controller.service_account == "aws-load-balancer-controller"
+    error_message = "The Pod Identity association must match the ServiceAccount of the chart."
+  }
+
+  assert {
+    condition     = aws_security_group.load_balancer.tags["Name"] == "k8s-platform-test-alb"
+    error_message = "gitops refers to the security group by its Name tag."
   }
 }
 

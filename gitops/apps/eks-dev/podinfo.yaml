@@ -1,0 +1,57 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: podinfo
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  project: platform
+  sources:
+    - repoURL: https://stefanprodan.github.io/podinfo
+      chart: podinfo
+      targetRevision: 7.1.0
+      helm:
+        releaseName: podinfo
+        valuesObject:
+          replicaCount: 2
+          podDisruptionBudget:
+            maxUnavailable: 1
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 64Mi }
+          podSecurityContext:
+            runAsNonRoot: true
+            runAsUser: 100
+            runAsGroup: 101
+            seccompProfile: { type: RuntimeDefault }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          httpRoute:
+            enabled: true
+            parentRefs:
+              - { name: platform, namespace: gateway, sectionName: https }
+            hostnames: [orders.dev.emazik.dev]
+            rules:
+              - matches:
+                  - path: { type: PathPrefix, value: /api }
+    - repoURL: https://github.com/mnm135/k8s-platform.git
+      targetRevision: main
+      path: gitops/platform/podinfo/eks-dev
+    - repoURL: https://github.com/mnm135/k8s-platform.git
+      targetRevision: main
+      path: policies/network/baseline
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: podinfo
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }

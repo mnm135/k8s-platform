@@ -37,4 +37,20 @@ for class in gitops/platform/karpenter/eks-*/ec2nodeclass.yaml; do
   expect "${class} AMI alias" "al2023@v${ami}" "$(values alias "$class")"
 done
 
+controller_version=$(sed -n 's/^  load_balancer_controller_version *= *"\(.*\)"$/\1/p' infra/terraform/modules/eks-cluster/load_balancer_controller.tf)
+for app in gitops/apps/eks-*/aws-load-balancer-controller.yaml; do
+  env=$(basename "$(dirname "$app")")
+  env=${env#eks-}
+  class="gitops/platform/alb-gateway/eks-${env}/gatewayclass.yaml"
+  cluster=$(sed -n 's/^  name *= *"\(.*\)"$/\1/p' "infra/terraform/envs/${env}/eks/main.tf")
+  vpc=$(sed -n 's/^  name *= *"\(.*\)"$/\1/p' "infra/terraform/envs/${env}/network/main.tf")
+
+  expect "${app} chart version (IAM policy)" "$controller_version" \
+    "$(awk '/chart: aws-load-balancer-controller/ {f=1} f && /targetRevision:/ {print $2; exit}' "$app")"
+  expect "${app} clusterName" "$cluster" "$(values clusterName "$app")"
+  expect "${app} VPC tag" "$vpc" "$(values Name "$app")"
+  expect "${class} security group" "${cluster}-alb" \
+    "$(awk '/securityGroups:/ {f=1; next} f {print $2; exit}' "$class")"
+done
+
 exit "$failed"

@@ -1,0 +1,101 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: internal-load-balancers-only
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [gateway.k8s.aws]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [loadbalancerconfigurations]
+  validations:
+    - expression: >-
+        has(object.metadata.deletionTimestamp) ||
+        !has(object.spec) || !has(object.spec.scheme) || object.spec.scheme == 'internal'
+      message: Load balancers must be internal. Public traffic enters through CloudFront.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: internal-load-balancers-only
+spec:
+  policyName: internal-load-balancers-only
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: no-load-balancer-services
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [services]
+  validations:
+    - expression: >-
+        has(object.metadata.deletionTimestamp) ||
+        !has(object.spec.type) || object.spec.type != 'LoadBalancer'
+      message: Services of type LoadBalancer are not allowed. Attach an HTTPRoute to the Gateway instead.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: no-load-balancer-services
+spec:
+  policyName: no-load-balancer-services
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: no-ingresses
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [networking.k8s.io]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [ingresses]
+  validations:
+    - expression: has(object.metadata.deletionTimestamp)
+      message: Ingresses are not allowed. Attach an HTTPRoute to the Gateway instead.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: no-ingresses
+spec:
+  policyName: no-ingresses
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: single-gateway
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [gateway.networking.k8s.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [gateways]
+  validations:
+    - expression: >-
+        has(object.metadata.deletionTimestamp) ||
+        (object.metadata.namespace == 'gateway' && object.metadata.name == 'platform')
+      message: Only the Gateway gateway/platform is allowed. Attach an HTTPRoute to it instead.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: single-gateway
+spec:
+  policyName: single-gateway
+  validationActions: [Deny]

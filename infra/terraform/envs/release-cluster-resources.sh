@@ -14,6 +14,14 @@ load_balancers() {
     -o jsonpath='{range .items[?(@.spec.type=="LoadBalancer")]}{.metadata.namespace}{" "}{.metadata.name}{"\n"}{end}'
 }
 
+gateways() {
+  local crd
+  crd=$(k get crd gateways.gateway.networking.k8s.io --ignore-not-found -o name) || return 1
+  [ -n "$crd" ] || return 0
+  k get gateways.gateway.networking.k8s.io -A \
+    -o jsonpath='{range .items[*]}{.metadata.namespace}{" "}{.metadata.name}{"\n"}{end}'
+}
+
 karpenter_crd() { k get crd "$1" --ignore-not-found -o name; }
 
 karpenter_nodes() {
@@ -27,6 +35,7 @@ karpenter_nodes() {
 # Every read goes to a variable first: set -e does not see a failure inside [ "$(...)" ], and
 # an API error must not look like "nothing there".
 services=$(load_balancers)
+gateways=$(gateways)
 nodes=$(karpenter_nodes)
 claims=$(k get persistentvolumeclaims -A \
   -o jsonpath='{range .items[*]}{.metadata.namespace}{" "}{.metadata.name}{"\n"}{end}')
@@ -55,11 +64,13 @@ list() { if [ -n "$1" ]; then sed 's/^/  /' <<<"$1"; else echo "  none"; fi; }
 echo "This will be deleted from ${context}, and cancelling Terraform later does not bring it back:"
 echo "Load balancers (namespace, Service):"
 list "$services"
+echo "Load balancers (namespace, Gateway):"
+list "$gateways"
 echo "Whole namespaces with EVERYTHING in them (workloads, Secrets, ConfigMaps, volumes and data):"
 list "$namespaces"
 echo "Nodes of Karpenter with the pods on them (NodeClaim, node):"
 list "$nodes"
-echo "Argo CD is stopped as well."
+echo "Argo CD is stopped and the PodDisruptionBudgets it manages outside kube-system are deleted as well."
 answer=""
 read -r -p "Type ${context} to continue: " answer || true
 if [ "$answer" != "$context" ]; then
@@ -87,6 +98,16 @@ while read -r namespace name; do
   k -n "$namespace" delete service "$name" --ignore-not-found --timeout=5m
 done <<<"$services"
 
+# The same with a Gateway: the load balancer controller has to be running.
+echo ">> Deleting Gateways"
+while read -r namespace name; do
+  [ -n "$name" ] || continue
+  k -n "$namespace" delete gateways.gateway.networking.k8s.io "$name" --ignore-not-found --timeout=10m || {
+    echo "The load balancer of ${namespace}/${name} was not released. See: kubectl -n kube-system logs deployment/aws-load-balancer-controller" >&2
+    exit 1
+  }
+done <<<"$gateways"
+
 echo ">> Deleting namespaces with volumes"
 while read -r namespace; do
   [ -n "$namespace" ] || continue
@@ -106,11 +127,23 @@ fi
 
 # The list above is older than the answer and the stop of Argo CD.
 services=$(load_balancers)
-if [ -n "$services" ]; then
-  echo "Services of type LoadBalancer created in the meantime, run it again:" >&2
-  echo "$services" >&2
+gateways=$(gateways)
+if [ -n "${services}${gateways}" ]; then
+  echo "Services of type LoadBalancer or Gateways created in the meantime, run it again:" >&2
+  echo "${services}${gateways}" >&2
   exit 1
 fi
+
+# Evicted pods have no node to move to, so a budget would hold every drain until the
+# terminationGracePeriod of the NodePool ends. Only budgets tracked by Argo CD are deleted: it
+# restores them if the cluster stays.
+echo ">> Deleting PodDisruptionBudgets managed by Argo CD"
+budgets=$(k get poddisruptionbudgets -A --field-selector metadata.namespace!=kube-system \
+  -o jsonpath='{range .items[*]}{.metadata.namespace}{" "}{.metadata.name}{" "}{.metadata.annotations.argocd\.argoproj\.io/tracking-id}{"\n"}{end}')
+while read -r namespace name tracking; do
+  [ -n "$tracking" ] || continue
+  k -n "$namespace" delete poddisruptionbudget "$name" --ignore-not-found
+done <<<"$budgets"
 
 echo ">> Deleting the nodes of Karpenter (up to 15 minutes if something blocks a drain)"
 for resource in nodepools.karpenter.sh nodeclaims.karpenter.sh ec2nodeclasses.karpenter.k8s.aws; do

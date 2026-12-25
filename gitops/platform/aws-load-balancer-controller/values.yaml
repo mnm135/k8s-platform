@@ -1,0 +1,40 @@
+replicaCount: 2
+podDisruptionBudget:
+  maxUnavailable: 1
+
+tolerations:
+  - { key: CriticalAddonsOnly, operator: Exists }
+affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - { key: karpenter.sh/nodepool, operator: DoesNotExist }
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          topologyKey: kubernetes.io/hostname
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: aws-load-balancer-controller
+
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { memory: 512Mi }
+
+createIngressClassResource: false
+ingressClassParams:
+  create: false
+disableIngressClassAnnotation: true
+enableServiceMutatorWebhook: false
+
+enableShield: false
+enableWaf: false
+enableWafv2: false
+
+controllerConfig:
+  featureGates:
+    EnableServiceController: false
+    NLBGatewayAPI: false
+    SubnetDiscoveryByReachability: false
