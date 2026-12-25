@@ -52,6 +52,20 @@ for app in gitops/apps/eks-*/aws-load-balancer-controller.yaml; do
   expect "${class} security group" "${cluster}-alb" \
     "$(awk '/securityGroups:/ {f=1; next} f {print $2; exit}' "$class")"
 
+  edge="infra/terraform/envs/${env}/edge/main.tf"
+  hostname=$(sed -n 's/^  hostname *= *"\(.*\)"$/\1/p' "$edge")
+  edge_name=$(sed -n 's/^  name *= *"\(.*\)"$/\1/p;/^}/q' "$edge")
+  if [ "$edge_name" != "$cluster" ]; then
+    echo "${edge} name: envs/${env}/eks has '${cluster}', edge has '${edge_name}'" >&2
+    failed=1
+  fi
+  expect "${class} loadBalancerName" "$edge_name" \
+    "$(values loadBalancerName "$class")"
+  expect "gitops/platform/alb-gateway/eks-${env}/gateway.yaml hostname" "$hostname" \
+    "$(values hostname "gitops/platform/alb-gateway/eks-${env}/gateway.yaml")"
+  expect "envs/${env}/base certificates for the hostname" "$hostname" \
+    "$(sed -n 's/^  app_hostname *= *"\(.*\)"$/\1/p' "infra/terraform/envs/${env}/base/dns.tf")"
+
   network="infra/terraform/envs/${env}/network/main.tf"
   first=$(sed -n 's/^  load_balancer_subnets *= .*, 8, \([0-9]*\) + i.*/\1/p' infra/terraform/modules/network/main.tf)
   prefix=$(sed -n 's/^  vpc_cidr *= *"\([0-9]*\.[0-9]*\)\..*/\1/p' "$network")
