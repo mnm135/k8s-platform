@@ -11,7 +11,7 @@ REQUIRED_TOOLS := docker kind kubectl helm kubeconform pre-commit gitleaks
 ORDERS_CHART   := charts/orders
 ORDERS_SRC     := apps/orders
 # Same toolchain as the build stage of apps/orders/Dockerfile; used when Go is not installed.
-GO_IMAGE       := golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d
+GO_IMAGE       := golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa
 GO_CACHE_VOLUME := k8s-platform-go-cache
 IMAGE_ENV      ?= dev
 ORDERS_REPO    := $(shell awk '/^image:/ {f=1; next} f && /^  repository:/ {print $$2; exit}' $(ORDERS_CHART)/values.yaml)
