@@ -10,7 +10,7 @@ spec:
   sources:
     - repoURL: public.ecr.aws/karpenter
       chart: karpenter
-      targetRevision: 1.14.5
+      targetRevision: 1.16.0
       helm:
         releaseName: karpenter
         valueFiles:
