@@ -237,6 +237,24 @@ func migrations(files map[string]string) fs.FS {
 	return fsys
 }
 
+// migrationsUpTo returns the real migrations up to the given version, as an older image had them.
+func migrationsUpTo(t *testing.T, version int) fs.FS {
+	t.Helper()
+	entries, err := embedded.ReadDir("migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for _, e := range entries[:version] {
+		sql, err := embedded.ReadFile("migrations/" + e.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[e.Name()] = string(sql)
+	}
+	return migrations(files)
+}
+
 func TestConcurrentMigrationsOnEmptyDatabase(t *testing.T) {
 	db := newEmptyDB(t)
 	var wg sync.WaitGroup
@@ -284,15 +302,7 @@ func TestMigrationAdoptsTableFromBeforeMigrations(t *testing.T) {
 
 func TestOrderBetweenTriggerAndBackfillGetsOneEvent(t *testing.T) {
 	db := newEmptyDB(t)
-	upToTrigger := map[string]string{}
-	for _, name := range []string{"000001_create_orders.up.sql", "000002_create_outbox.up.sql"} {
-		sql, err := embedded.ReadFile("migrations/" + name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		upToTrigger[name] = string(sql)
-	}
-	if err := migrateUp(t.Context(), db.Config().ConnString(), migrations(upToTrigger)); err != nil {
+	if err := migrateUp(t.Context(), db.Config().ConnString(), migrationsUpTo(t, 2)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(t.Context(), `INSERT INTO orders (item) VALUES ('old')`); err != nil {

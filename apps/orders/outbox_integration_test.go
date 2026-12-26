@@ -319,11 +319,21 @@ func TestNothingIsSentWithoutTimeToCommit(t *testing.T) {
 	}
 }
 
-func TestOrderFromOldVersionGetsAnEvent(t *testing.T) {
-	db := newTestDB(t)
-	// The statement of the API up to 0.8.0.
+func TestDroppingTheTriggerKeepsEvents(t *testing.T) {
+	db := newEmptyDB(t)
+	if err := migrateUp(t.Context(), db.Config().ConnString(), migrationsUpTo(t, 5)); err != nil {
+		t.Fatal(err)
+	}
+	// The statement of the API up to 0.8.0, which needs the trigger.
 	if _, err := db.Exec(t.Context(), `INSERT INTO orders (item) VALUES ('old')`); err != nil {
 		t.Fatal(err)
+	}
+	if err := migrateUp(t.Context(), db.Config().ConnString(), embedded); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, db, `SELECT (SELECT count(*) FROM pg_trigger WHERE tgname = 'orders_outbox_compat') +
+		(SELECT count(*) FROM pg_proc WHERE proname = 'orders_outbox_compat')`); n != 0 {
+		t.Fatalf("trigger and function left: %d, want 0", n)
 	}
 	createOrder(db, nil)
 	if n := count(t, db, `SELECT count(*) FROM outbox`); n != 2 {
