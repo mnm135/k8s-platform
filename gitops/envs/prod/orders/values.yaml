@@ -1,5 +1,5 @@
 image:
-  tag: "sha-407f65c"
+  tag: "sha-a2d6cf8"
 
 route:
   hostname: orders.platform.localhost
