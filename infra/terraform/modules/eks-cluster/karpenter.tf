@@ -1,7 +1,7 @@
 module "karpenter" {
   #checkov:skip=CKV_TF_1:Same as module.eks, pinned by exact version.
   source  = "terraform-aws-modules/eks/aws//modules/karpenter"
-  version = "21.30.2"
+  version = "21.31.0"
 
   cluster_name = module.eks.cluster_name
 

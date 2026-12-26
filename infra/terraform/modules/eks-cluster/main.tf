@@ -1,7 +1,7 @@
 module "eks" {
   #checkov:skip=CKV_TF_1:Registry modules are pinned by exact version; a commit hash needs a git source, which Renovate and the registry docs do not cover as well.
   source  = "terraform-aws-modules/eks/aws"
-  version = "21.30.2"
+  version = "21.31.0"
 
   name               = var.name
   kubernetes_version = var.kubernetes_version
