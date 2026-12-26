@@ -1,19 +1,27 @@
 package main
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const maxBodyBytes = 16 << 10 // an order is one short text field
+const (
+	maxBodyBytes = 16 << 10 // an order is one short text field
+	maxKeyLength = 255
+)
+
+var errKeyReused = errors.New("this Idempotency-Key was already used for a different order")
 
 //go:embed index.html
 var indexHTML []byte
@@ -52,10 +60,15 @@ func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, wake chan<- struct{}) {
 	}))
 
 	mux.HandleFunc("POST /api/orders", instrument("create", func(w http.ResponseWriter, r *http.Request) {
+		key, err := idempotencyKey(r.Header)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		var in struct {
 			Item string `json:"item"`
 		}
-		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&in)
+		err = json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&in)
 		if tooLarge := new(http.MaxBytesError); errors.As(err, &tooLarge) {
 			http.Error(w, "body too large", http.StatusRequestEntityTooLarge)
 			return
@@ -64,27 +77,65 @@ func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, wake chan<- struct{}) {
 			http.Error(w, `expected JSON body {"item": "..."}`, http.StatusBadRequest)
 			return
 		}
-		o := order{Item: in.Item}
-		// One transaction: there is never an order without its event or an event without its order.
-		err = pgx.BeginFunc(r.Context(), db, func(tx pgx.Tx) error {
-			err := tx.QueryRow(r.Context(), `INSERT INTO orders (item) VALUES ($1) RETURNING id, status, created_at`, in.Item).
-				Scan(&o.ID, &o.Status, &o.CreatedAt)
-			if err != nil {
-				return err
-			}
-			_, err = tx.Exec(r.Context(), `INSERT INTO outbox (order_id) VALUES ($1)`, o.ID)
-			return err
-		})
+		o, replayed, err := storeOrder(r.Context(), db, in.Item, key)
+		if errors.Is(err, errKeyReused) {
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
 		if err != nil {
 			httpError(w, err)
 			return
 		}
-		select {
-		case wake <- struct{}{}:
-		default:
+		if replayed {
+			w.Header().Set("Idempotent-Replayed", "true")
+		} else {
+			select {
+			case wake <- struct{}{}:
+			default:
+			}
 		}
 		writeJSON(w, http.StatusCreated, o)
 	}))
+}
+
+// idempotencyKey returns nil when the client sent no key.
+func idempotencyKey(h http.Header) (*string, error) {
+	values := h.Values("Idempotency-Key")
+	if len(values) == 0 {
+		return nil, nil
+	}
+	key := values[0]
+	printable := !strings.ContainsFunc(key, func(c rune) bool { return c < '!' || c > '~' })
+	if len(values) > 1 || key == "" || len(key) > maxKeyLength || !printable {
+		return nil, fmt.Errorf("expected one Idempotency-Key of 1 to %d printable ASCII characters without spaces", maxKeyLength)
+	}
+	return &key, nil
+}
+
+// storeOrder writes the order and its event in one transaction: there is never one without the
+// other. For a key that is already stored it returns the existing order and replayed = true.
+func storeOrder(ctx context.Context, db *pgxpool.Pool, item string, key *string) (o order, replayed bool, err error) {
+	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		// Waits for a concurrent transaction with the same key, so the SELECT below sees its order.
+		err := tx.QueryRow(ctx, `INSERT INTO orders (item, idempotency_key) VALUES ($1, $2)
+			ON CONFLICT (idempotency_key) DO NOTHING RETURNING id, item, status, created_at`, item, key).
+			Scan(&o.ID, &o.Item, &o.Status, &o.CreatedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			replayed = true
+			err = tx.QueryRow(ctx, `SELECT id, item, status, created_at FROM orders WHERE idempotency_key = $1`, key).
+				Scan(&o.ID, &o.Item, &o.Status, &o.CreatedAt)
+			if err == nil && o.Item != item {
+				return errKeyReused
+			}
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO outbox (order_id) VALUES ($1)`, o.ID)
+		return err
+	})
+	return o, replayed, err
 }
 
 // instrument records request count and latency per handler and status code.

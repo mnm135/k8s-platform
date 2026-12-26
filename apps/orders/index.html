@@ -14,7 +14,8 @@
   <h1>Orders</h1>
   <form id="f">
     <input id="item" placeholder="Item" required>
-    <button>Place order</button>
+    <button id="submit">Place order</button>
+    <button id="discard" type="button" hidden>New order</button>
   </form>
   <p id="error" role="alert"></p>
   <table>
@@ -37,21 +38,67 @@
         return tr;
       }));
     }
-    document.getElementById("f").addEventListener("submit", async e => {
-      e.preventDefault();
-      const item = document.getElementById("item");
-      const error = document.getElementById("error");
+    // A retry of the same order keeps its key, also after a page reload, so an order whose
+    // response was lost is not placed twice.
+    const form = document.getElementById("f");
+    const item = document.getElementById("item");
+    const error = document.getElementById("error");
+    const submit = document.getElementById("submit");
+    const discard = document.getElementById("discard");
+    let attempt = null;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem("attempt"));
+      if (saved?.item && saved.key) attempt = saved;
+    } catch { /* no storage or a damaged value: start without an attempt */ }
+    function setAttempt(value) {
+      attempt = value;
       try {
-        const res = await fetch("/api/orders", { method: "POST", headers: { "Content-Type": "application/json" },
-                                                 body: JSON.stringify({ item: item.value }) });
+        if (value) sessionStorage.setItem("attempt", JSON.stringify(value));
+        else sessionStorage.removeItem("attempt");
+      } catch { /* no storage: the key is lost on a reload */ }
+    }
+    function showUnconfirmed(reason) {
+      error.textContent = `Order "${attempt.item}" not confirmed${reason}. Try again, or start a new order.`;
+      discard.hidden = false;
+      item.readOnly = true; // another item would overwrite the key of this one
+    }
+    function dropAttempt(message) {
+      setAttempt(null);
+      error.textContent = message;
+      discard.hidden = true;
+      item.readOnly = false;
+    }
+    function reset() {
+      dropAttempt("");
+      item.value = "";
+    }
+    form.addEventListener("submit", async e => {
+      e.preventDefault();
+      if (!attempt) setAttempt({ item: item.value, key: crypto.randomUUID() });
+      submit.disabled = discard.disabled = item.readOnly = true;
+      try {
+        const res = await fetch("/api/orders", { method: "POST", signal: AbortSignal.timeout(10000),
+                                                 headers: { "Content-Type": "application/json", "Idempotency-Key": attempt.key },
+                                                 body: JSON.stringify({ item: attempt.item }) });
+        // Only these mean that no attempt with this key was stored. After any other error it may have been.
+        if ([400, 413, 422].includes(res.status)) {
+          dropAttempt(`Order rejected (HTTP ${res.status}). Change it and try again.`);
+          return;
+        }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        item.value = "";
-        error.textContent = "";
+        reset();
         load();
       } catch (err) {
-        error.textContent = `Order not placed (${err.message}). Try again.`;
+        showUnconfirmed(` (${err.message})`);
+      } finally {
+        submit.disabled = discard.disabled = false;
       }
     });
+    discard.addEventListener("click", reset);
+    if (attempt) {
+      item.value = attempt.item;
+      showUnconfirmed("");
+    }
     load();
     setInterval(load, 2000);
   </script>

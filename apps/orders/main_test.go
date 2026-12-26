@@ -45,6 +45,42 @@ func TestCreateOrderRejectsLargeBody(t *testing.T) {
 	}
 }
 
+func TestIdempotencyKey(t *testing.T) {
+	for name, tc := range map[string]struct {
+		values []string
+		ok     bool
+	}{
+		"none":      {nil, true},
+		"uuid":      {[]string{"0b8f2c1e-6f0a-4a53-9d0e-0c6a3f1f7a11"}, true},
+		"longest":   {[]string{strings.Repeat("a", maxKeyLength)}, true},
+		"too long":  {[]string{strings.Repeat("a", maxKeyLength+1)}, false},
+		"empty":     {[]string{""}, false},
+		"two keys":  {[]string{"a", "b"}, false},
+		"space":     {[]string{"a b"}, false},
+		"not UTF-8": {[]string{"a\xff"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			key, err := idempotencyKey(http.Header{"Idempotency-Key": tc.values})
+			if (err == nil) != tc.ok {
+				t.Fatalf("err = %v, want ok = %t", err, tc.ok)
+			}
+			if tc.ok && len(tc.values) == 1 && (key == nil || *key != tc.values[0]) {
+				t.Fatalf("key = %v, want %q", key, tc.values[0])
+			}
+		})
+	}
+}
+
+func TestCreateOrderRejectsInvalidKey(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/orders", strings.NewReader(`{"item": "book"}`))
+	req.Header.Set("Idempotency-Key", "")
+	rec := httptest.NewRecorder()
+	newTestMux().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+	}
+}
+
 func TestBackoff(t *testing.T) {
 	for delivered, want := range map[uint64]time.Duration{
 		0: time.Second, 1: time.Second, 2: 2 * time.Second, 6: 32 * time.Second,
