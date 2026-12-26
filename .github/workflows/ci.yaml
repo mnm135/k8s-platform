@@ -41,7 +41,7 @@ env:
 jobs:
   go:
     name: go (lint, test)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     defaults:
       run:
@@ -68,7 +68,7 @@ jobs:
 
   manifests:
     name: manifests (make lint)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -136,7 +136,7 @@ jobs:
 
   secrets:
     name: secrets (gitleaks)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -154,7 +154,7 @@ jobs:
 
   image:
     name: image (build)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -175,7 +175,7 @@ jobs:
     name: publish (GHCR)
     needs: [go, manifests, secrets, image]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: read
@@ -250,7 +250,7 @@ jobs:
   publish-ecr:
     name: publish (ECR, ${{ matrix.env }})
     needs: publish
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       id-token: write
@@ -307,7 +307,7 @@ jobs:
     name: publish chart (GHCR)
     needs: [go, manifests, secrets, image]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -363,7 +363,7 @@ jobs:
   bump-dev:
     name: bump dev (pull request)
     needs: [publish, publish-ecr, publish-chart]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     environment: release # holds the release bot key, main only
     timeout-minutes: 10
     steps:
