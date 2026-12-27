@@ -76,4 +76,25 @@ for app in gitops/apps/eks-*/aws-load-balancer-controller.yaml; do
   done
 done
 
+for values in gitops/envs/*/orders/values-eks.yaml; do
+  env=$(basename "$(dirname "$(dirname "$values")")")
+  services="infra/terraform/envs/${env}/services/main.tf"
+  network="infra/terraform/envs/${env}/network/main.tf"
+  name=$(sed -n 's/^  name *= *"\(.*\)"$/\1/p' "$services")
+
+  expect "${services} name (cluster and VPC)" \
+    "$(sed -n 's/^  name *= *"\(.*\)"$/\1/p' "infra/terraform/envs/${env}/eks/main.tf")" "$name"
+  expect "${services} namespace" "orders-${env}" "$(sed -n 's/^  namespace *= *"\(.*\)"$/\1/p' "$services")"
+  expect "${values} queue" "${name}-orders" "$(values name "$values")"
+  expect "${values} migrator secret" "${name}/orders/migrator" "$(values migrator "$values")"
+  expect "${values} app secret" "${name}/orders/app" "$(values app "$values")"
+
+  first=$(sed -n 's/^  isolated_subnets *= .*, 8, \([0-9]*\) + i.*/\1/p' infra/terraform/modules/network/main.tf)
+  prefix=$(sed -n 's/^  vpc_cidr *= *"\([0-9]*\.[0-9]*\)\..*/\1/p' "$network")
+  zones=$(sed -n 's/^  azs *= *//p' "$network" | tr ',' '\n' | grep -c '"' || true)
+  ranges=$(for ((i = 0; i < zones; i++)); do echo "${prefix}.$((first + i)).0/24"; done)
+  expect "${values} subnets of the database" "$ranges" \
+    "$(awk '/^  database:/ {f=1; next} f {print; exit}' "$values" | grep -o '[0-9.]*/[0-9]*')"
+done
+
 exit "$failed"

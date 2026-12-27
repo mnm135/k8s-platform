@@ -1,0 +1,42 @@
+locals {
+  name = "k8s-platform-dev"
+}
+
+data "aws_vpc" "this" {
+  tags = { Name = local.name }
+}
+
+data "aws_subnets" "isolated" {
+  filter {
+    name   = "vpc-id"
+    values = [data.aws_vpc.this.id]
+  }
+
+  tags = { tier = "isolated" }
+}
+
+data "aws_security_group" "nodes" {
+  vpc_id = data.aws_vpc.this.id
+  tags   = { "karpenter.sh/discovery" = local.name }
+}
+
+module "orders_services" {
+  source = "../../../modules/orders-services"
+
+  name         = local.name
+  cluster_name = local.name
+  namespace    = "orders-dev"
+
+  vpc_id                   = data.aws_vpc.this.id
+  database_subnet_ids      = sort(data.aws_subnets.isolated.ids)
+  client_security_group_id = data.aws_security_group.nodes.id
+
+  engine_version        = "18.7"
+  multi_az              = false
+  backup_retention_days = 1
+  deletion_protection   = false
+  retain_backups        = false
+  apply_immediately     = true
+
+  password_versions = { migrator = 1, app = 1 }
+}

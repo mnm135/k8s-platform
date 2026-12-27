@@ -60,6 +60,8 @@ spec:
                   items:
                     - { key: uri, path: {{ $user }} }
               {{- end }}
+              - configMap:
+                  name: {{ include "orders.dbName" $ }}-ca
         {{- else }}
         {{- include "orders.dbVolume" (dict "root" $ "user" (ternary "migrator" "app" $external)) | nindent 8 }}
         {{- end }}

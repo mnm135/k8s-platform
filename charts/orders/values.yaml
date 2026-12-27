@@ -99,13 +99,13 @@ networkPolicy:
     port: 6443
 
 # A PostgreSQL server outside the cluster, instead of CloudNativePG. Its passwords come from
-# AWS Secrets Manager: JSON with "username" and "password".
+# AWS Secrets Manager: JSON with "username" and "password". Its certificate is checked against
+# files/rds-ca-<aws.region>.pem.
 externalDatabase:
   enabled: false
   host: ""
   port: 5432
   name: orders
-  sslMode: require
   refreshInterval: 1m
   secrets:
     master: ""

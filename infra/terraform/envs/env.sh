@@ -8,7 +8,7 @@ command="${1:-}"
 env="${2:-}"
 region="eu-north-1"
 
-stacks=(network eks)
+stacks=(network eks services)
 
 usage() {
   echo "usage: AWS_PROFILE=<PlatformAdministrator profile> $0 up|plan|destroy|leftovers|kubeconfig dev" >&2
@@ -142,13 +142,22 @@ allow_current_ip() {
   export TF_VAR_api_public_access_cidrs="[\"${ip}/32\"]"
 }
 
-skip_without_network() {
-  local vpc
-  [ "$1" = eks ] || return 1
-  vpc=$(aws ec2 describe-vpcs --region "$region" --filters "Name=tag:Name,Values=${cluster}" \
-    --query 'Vpcs[].VpcId' --output text) || exit 1
-  [ -z "$vpc" ] || return 1
-  echo ">> envs/${env}/${1}: skipped, the network is not there"
+skip_without_dependency() {
+  local found needs
+  case "$1" in
+    eks)
+      needs="network"
+      found=$(aws ec2 describe-vpcs --region "$region" --filters "Name=tag:Name,Values=${cluster}" \
+        --query 'Vpcs[].VpcId' --output text) || exit 1
+      ;;
+    services)
+      needs="cluster"
+      found=$(aws eks list-clusters --region "$region" --query "clusters[?@=='${cluster}']" --output text) || exit 1
+      ;;
+    *) return 1 ;;
+  esac
+  [ -z "$found" ] || return 1
+  echo ">> envs/${env}/${1}: skipped, the ${needs} is not there"
 }
 
 delete_late_log_group() {
@@ -211,20 +220,37 @@ plan_edge() {
   run_stack edge plan
 }
 
+nothing_in_state() {
+  local state
+  init_stack "$1" || exit 1
+  state=$(terraform -chdir="${env}/${1}" state pull) || exit 1
+  ! grep -q '"mode": "managed"' <<<"$state" || return 1
+  echo ">> envs/${env}/${1}: skipped, nothing in its state"
+}
+
 destroy_edge() {
-  local state alb
-  init_stack edge
-  state=$(terraform -chdir="${env}/edge" state pull)
-  if ! grep -q '"mode": "managed"' <<<"$state"; then
-    echo ">> envs/${env}/edge: skipped, nothing in its state"
-    return 0
-  fi
+  local alb
+  if nothing_in_state edge; then return 0; fi
   alb=$(gateway_alb)
   if [ -n "$alb" ]; then
     run_stack edge destroy
   else
     # The stack looks the load balancer up, so a refresh would fail without it.
     run_stack edge destroy -refresh=false
+  fi
+}
+
+destroy_services() {
+  local nodes
+  if nothing_in_state services; then return 0; fi
+  nodes=$(aws ec2 describe-security-groups --region "$region" \
+    --filters "Name=tag:karpenter.sh/discovery,Values=${cluster}" \
+    --query 'SecurityGroups[].GroupId' --output text) || exit 1
+  if [ -n "$nodes" ]; then
+    run_stack services destroy
+  else
+    # The cluster was deleted outside Terraform. The stack looks this group up, as with edge above.
+    run_stack services destroy -refresh=false
   fi
 }
 
@@ -273,6 +299,9 @@ leftovers() {
     --query 'LoadBalancerDescriptions[].LoadBalancerName'
   check "EKS clusters" eks list-clusters --query 'clusters[]'
   check "RDS instances" rds describe-db-instances --query 'DBInstances[].DBInstanceIdentifier'
+  check "RDS snapshots" rds describe-db-snapshots --query 'DBSnapshots[].DBSnapshotIdentifier'
+  check "Secrets" secretsmanager list-secrets --query 'SecretList[].Name'
+  check "KMS keys" kms list-aliases --query "Aliases[?starts_with(AliasName, 'alias/k8s-platform')].AliasName"
   check "CloudFront distributions" cloudfront list-distributions --query 'DistributionList.Items[].Id'
   check "CloudFront VPC origins" cloudfront list-vpc-origins --query 'VpcOriginList.Items[].Id'
   region=us-east-1 check "CloudFront web ACLs" wafv2 list-web-acls --scope CLOUDFRONT --query 'WebACLs[].Name'
@@ -287,7 +316,7 @@ case "$command" in
   plan)
     allow_current_ip
     for stack in "${stacks[@]}"; do
-      skip_without_network "$stack" || run_stack "$stack" plan
+      skip_without_dependency "$stack" || run_stack "$stack" plan
     done
     plan_edge
     ;;
@@ -309,7 +338,8 @@ case "$command" in
     destroy_edge
     [ "$cleanup" = false ] || release_cluster_resources
     stop_on_karpenter_instances
-    skip_without_network eks || run_stack eks destroy
+    destroy_services
+    skip_without_dependency eks || run_stack eks destroy
     run_stack network destroy || {
       explain_cloudfront_group
       exit 1

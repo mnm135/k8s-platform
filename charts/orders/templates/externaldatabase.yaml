@@ -4,6 +4,19 @@ Without "auth" the SecretStore uses the IAM role of the External Secrets control
 {{- with .Values.externalDatabase }}
 {{- if .enabled }}
 {{- $db := . }}
+{{- $ca := printf "files/rds-ca-%s.pem" (required "aws.region is required" $.Values.aws.region) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "orders.dbName" $ }}-ca
+  labels:
+    {{- include "orders.labels" $ | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+data:
+  ca.pem: |
+    {{- required (printf "%s is missing" $ca) ($.Files.Get $ca) | nindent 4 }}
+---
 apiVersion: external-secrets.io/v1
 kind: SecretStore
 metadata:
@@ -37,7 +50,7 @@ spec:
     template:
       data:
         uri: 'postgres://{{ `{{ .username | urlquery }}:{{ .password | urlquery | replace "+" "%20" }}` }}@
-          {{- required "externalDatabase.host is required" $db.host }}:{{ $db.port }}/{{ $db.name }}?sslmode={{ $db.sslMode }}'
+          {{- required "externalDatabase.host is required" $db.host }}:{{ $db.port }}/{{ $db.name }}?sslmode=verify-full&sslrootcert=/etc/orders/database/ca.pem'
   dataFrom:
     - extract:
         key: {{ required (printf "externalDatabase.secrets.%s is required" $user) (index $db.secrets $user) | quote }}

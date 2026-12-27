@@ -30,8 +30,17 @@ app.kubernetes.io/component: {{ .component }}
 {{/* Mounted as a file, so that the app reads a rotated password without a restart. */}}
 {{- define "orders.dbVolume" -}}
 - name: database
+  {{- if .root.Values.externalDatabase.enabled }}
+  projected:
+    sources:
+      - secret:
+          name: {{ include "orders.dbName" .root }}-{{ .user }}
+      - configMap:
+          name: {{ include "orders.dbName" .root }}-ca
+  {{- else }}
   secret:
     secretName: {{ include "orders.dbName" .root }}-{{ .user }}
+  {{- end }}
 {{- end }}
 
 {{- define "orders.podSecurityContext" -}}

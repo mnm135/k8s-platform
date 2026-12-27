@@ -19,6 +19,7 @@ infra/terraform/modules/**/.terraform.lock.hcl
 .env
 .env.*
 *.pem
+!charts/orders/files/rds-ca-*.pem
 *.key
 kubeconfig*
 *.decrypted.*
