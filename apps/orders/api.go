@@ -89,6 +89,7 @@ func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, wake chan<- struct{}) {
 		if replayed {
 			w.Header().Set("Idempotent-Replayed", "true")
 		} else {
+			slog.Info("order stored", "id", o.ID)
 			select {
 			case wake <- struct{}{}:
 			default:

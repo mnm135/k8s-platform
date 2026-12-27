@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 )
@@ -433,6 +434,15 @@ func TestOrderGoesFromAPIToWorker(t *testing.T) {
 	}
 }
 
+func completedOrders(t *testing.T) uint64 {
+	t.Helper()
+	var m dto.Metric
+	if err := orderCompletion.Write(&m); err != nil {
+		t.Fatal(err)
+	}
+	return m.GetHistogram().GetSampleCount()
+}
+
 func TestDuplicateMessageIsHarmless(t *testing.T) {
 	db, q := newTestDB(t), newTestQueue(t)
 	createPublishedOrder(t, db, q)
@@ -441,11 +451,15 @@ func TestDuplicateMessageIsHarmless(t *testing.T) {
 	}
 
 	before := testutil.ToFloat64(ordersProcessed)
+	completed := completedOrders(t)
 	sub := consume(t, q, processOrder(db, 0))
 	eventually(t, "queue empty", func() bool { return queueLength(t, q) == 0 })
 	stop(t, sub)
 	if got := testutil.ToFloat64(ordersProcessed) - before; got != 1 {
 		t.Fatalf("orders_processed_total grew by %v, want 1", got)
+	}
+	if got := completedOrders(t) - completed; got != 1 {
+		t.Fatalf("orders_completion_seconds has %d new observations, want 1", got)
 	}
 	if got := orderStatus(t, db, 1); got != "done" {
 		t.Fatalf("status = %q, want done", got)
@@ -481,6 +495,34 @@ func TestFailedMessageIsRedeliveredWithDelay(t *testing.T) {
 	first, second := <-attempts, <-attempts
 	if delay := second.Sub(first); delay < 900*time.Millisecond || delay > 5*time.Second {
 		t.Fatalf("redelivered after %v, want about 1s", delay)
+	}
+}
+
+func TestAttemptWaitingForLockIsCancelled(t *testing.T) {
+	db := newTestDB(t)
+	if rec := createOrder(db, nil); rec.Code != http.StatusCreated {
+		t.Fatalf("POST: status = %d", rec.Code)
+	}
+	tx, err := db.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), `SELECT FROM orders WHERE id = 1 FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	h := withTimeout(processOrder(db, 0), 500*time.Millisecond)
+	if err := h(t.Context(), 1); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("locked order: %v, want a timeout", err)
+	}
+	eventually(t, "no statement waits in the database", func() bool {
+		return count(t, db, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`) == 0
+	})
+	if err := tx.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := h(t.Context(), 1); err != nil || orderStatus(t, db, 1) != "done" {
+		t.Fatalf("after the lock: %v", err)
 	}
 }
 

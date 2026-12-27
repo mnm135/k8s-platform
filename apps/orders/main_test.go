@@ -92,6 +92,17 @@ func TestBackoff(t *testing.T) {
 	}
 }
 
+func TestParseOrderID(t *testing.T) {
+	for body, ok := range map[string]bool{
+		"123": true, "9223372036854775807": true,
+		"": false, "abc": false, "0": false, "-123": false, "1.5": false, " 1": false, "9223372036854775808": false,
+	} {
+		if id, err := parseOrderID(body); (err == nil) != ok {
+			t.Errorf("parseOrderID(%q) = %d, %v; want ok = %t", body, id, err, ok)
+		}
+	}
+}
+
 func TestIndexPage(t *testing.T) {
 	rec := httptest.NewRecorder()
 	newTestMux().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))

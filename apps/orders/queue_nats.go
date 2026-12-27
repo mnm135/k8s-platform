@@ -11,10 +11,7 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 )
 
-const (
-	consumerName = "worker"
-	maxNakDelay  = time.Minute
-)
+const consumerName = "worker"
 
 type natsQueue struct {
 	nc      *nats.Conn
@@ -80,7 +77,7 @@ func (q *natsQueue) Consume(ctx context.Context, h handler) (subscription, error
 	ctx = context.WithoutCancel(ctx)
 
 	cc, err := cons.Consume(func(msg jetstream.Msg) {
-		id, err := strconv.ParseInt(string(msg.Data()), 10, 64)
+		id, err := parseOrderID(string(msg.Data()))
 		if err != nil {
 			slog.Error("bad message, dropping", "data", string(msg.Data()))
 			ackLog(msg.Term(), "term", 0)
@@ -123,21 +120,14 @@ func (s natsSubscription) Stop(ctx context.Context) error {
 	}
 }
 
-// nakDelay doubles from 1 s up to maxNakDelay with every delivery. There is no delivery
-// limit on purpose: it would drop valid orders during a longer database outage.
+// nakDelay has no delivery limit on purpose: NATS has no dead-letter queue, so a limit would
+// drop valid orders during a longer database outage.
 func nakDelay(msg jetstream.Msg) time.Duration {
 	meta, err := msg.Metadata()
 	if err != nil {
-		return maxNakDelay
+		return maxBackoff
 	}
 	return backoff(meta.NumDelivered)
-}
-
-func backoff(delivered uint64) time.Duration {
-	if delivered > 6 {
-		return maxNakDelay
-	}
-	return min(time.Second<<max(delivered, 1)>>1, maxNakDelay)
 }
 
 // ackLog logs a failed JetStream acknowledgement; the message is then redelivered after AckWait.

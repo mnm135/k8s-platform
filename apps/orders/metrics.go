@@ -15,6 +15,10 @@ var (
 	ordersProcessed = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "orders_processed_total", Help: "Orders processed by the worker.",
 	})
+	orderCompletion = promauto.NewHistogram(prometheus.HistogramOpts{
+		Name: "orders_completion_seconds", Help: "Time from storing an order to finishing it.",
+		Buckets: []float64{1, 2.5, 5, 10, 30, 60, 120, 300, 600, 1800, 3600},
+	})
 	// Every API replica reports the same table, so aggregate with max, not sum.
 	outboxPending = promauto.NewGauge(prometheus.GaugeOpts{
 		Name: "orders_outbox_pending", Help: "Events waiting in the outbox table.",

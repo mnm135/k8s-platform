@@ -1,9 +1,12 @@
 // orders is a deliberately small event-driven service used to exercise the platform.
 //
 //	MODE=api     HTTP API + web page: stores an order and its event in Postgres,
-//	             publishes the events to NATS
-//	MODE=worker  consumes events from NATS JetStream and marks orders as done
+//	             publishes the events to the queue
+//	MODE=worker  consumes events from the queue and marks orders as done
 //	MODE=migrate applies the database migrations and exits
+//	MODE=roles   creates the database users of the migrations and of the app, and exits
+//
+// QUEUE_DRIVER selects NATS JetStream (nats, the default) or Amazon SQS (sqs).
 //
 // The API and the worker expose /healthz (liveness), /readyz (readiness) and /metrics (Prometheus).
 package main
@@ -11,6 +14,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -20,7 +24,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/nats-io/nats.go"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
@@ -39,19 +42,28 @@ func run(ctx context.Context) error {
 	mode := env("MODE", "api")
 	switch mode {
 	case "migrate":
-		return migrateUp(ctx, os.Getenv("DATABASE_URL"), embedded)
+		cfg, err := dbConfig("DATABASE_URL")
+		if err != nil {
+			return err
+		}
+		if err := migrateUp(ctx, cfg.ConnString(), embedded); err != nil {
+			return err
+		}
+		return grantAppAccess(ctx, cfg.ConnString())
+	case "roles":
+		return runRoles(ctx)
 	case "api", "worker":
 	default:
-		return errors.New("MODE must be api, worker or migrate")
+		return errors.New("MODE must be api, worker, migrate or roles")
 	}
 
-	db, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
+	db, err := newPool(ctx)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 
-	q, err := newNATSQueue(env("NATS_URL", nats.DefaultURL), env("NATS_STREAM", "orders"))
+	q, err := newQueue(ctx)
 	if err != nil {
 		return err
 	}
@@ -60,6 +72,9 @@ func run(ctx context.Context) error {
 	work, err := time.ParseDuration(env("WORK_DURATION", "2s"))
 	if err != nil {
 		return err
+	}
+	if work >= processTime {
+		return fmt.Errorf("WORK_DURATION must be shorter than %s", processTime)
 	}
 
 	// The server starts before the dependencies are reachable: liveness must not depend on
@@ -116,7 +131,7 @@ func run(ctx context.Context) error {
 	var sub subscription
 	if mode == "api" {
 		sub = startOutbox(ctx, db, q, wake)
-	} else if sub, err = q.Consume(ctx, processOrder(db, work)); err != nil {
+	} else if sub, err = q.Consume(ctx, withTimeout(processOrder(db, work), processTime)); err != nil {
 		return err
 	}
 
