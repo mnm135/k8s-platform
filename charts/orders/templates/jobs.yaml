@@ -1,0 +1,66 @@
+{{- /* With an external database the "roles" Job first creates the users of the other pods. */}}
+{{- $external := .Values.externalDatabase.enabled }}
+{{- range $mode := ternary (list "roles" "migrate") (list "migrate") $external }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $.Release.Name }}-{{ $mode }}
+  labels:
+    {{- include "orders.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $mode }}
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: {{ ternary "-2" "-1" (eq $mode "roles") | quote }}
+spec:
+  backoffLimit: {{ $.Values.migrations.backoffLimit }}
+  activeDeadlineSeconds: {{ $.Values.migrations.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "orders.selector" (dict "root" $ "component" $mode) | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "orders.podSecurityContext" $ | nindent 8 }}
+      containers:
+        - name: {{ $mode }}
+          image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag | default $.Chart.AppVersion }}"
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          env:
+            - name: MODE
+              value: {{ $mode }}
+            {{- if eq $mode "roles" }}
+            - name: DATABASE_URL_FILE
+              value: /etc/orders/database/master
+            - name: MIGRATOR_DATABASE_URL_FILE
+              value: /etc/orders/database/migrator
+            - name: APP_DATABASE_URL_FILE
+              value: /etc/orders/database/app
+            {{- else }}
+            - name: DATABASE_URL_FILE
+              value: /etc/orders/database/uri
+            {{- end }}
+          volumeMounts:
+            - { name: database, mountPath: /etc/orders/database, readOnly: true }
+          resources:
+            {{- toYaml $.Values.migrations.resources | nindent 12 }}
+          securityContext:
+            {{- include "orders.securityContext" $ | nindent 12 }}
+      volumes:
+        {{- if eq $mode "roles" }}
+        - name: database
+          projected:
+            sources:
+              {{- range $user := list "master" "migrator" "app" }}
+              - secret:
+                  name: {{ include "orders.dbName" $ }}-{{ $user }}
+                  items:
+                    - { key: uri, path: {{ $user }} }
+              {{- end }}
+        {{- else }}
+        {{- include "orders.dbVolume" (dict "root" $ "user" (ternary "migrator" "app" $external)) | nindent 8 }}
+        {{- end }}
+{{- end }}

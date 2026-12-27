@@ -17,7 +17,7 @@ var (
 	})
 	orderCompletion = promauto.NewHistogram(prometheus.HistogramOpts{
 		Name: "orders_completion_seconds", Help: "Time from storing an order to finishing it.",
-		Buckets: []float64{1, 2.5, 5, 10, 30, 60, 120, 300, 600, 1800, 3600},
+		Buckets: []float64{1, 2.5, 5, 7.5, 10, 15, 20, 30, 45, 60, 120, 300, 600, 1800, 3600},
 	})
 	// Every API replica reports the same table, so aggregate with max, not sum.
 	outboxPending = promauto.NewGauge(prometheus.GaugeOpts{

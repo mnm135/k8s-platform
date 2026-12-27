@@ -1,4 +1,5 @@
 {{- /* The same image runs as two Deployments that differ only in MODE and settings. */}}
+{{- include "orders.validate" . }}
 {{- range $component := list "api" "worker" }}
 {{- $cfg := index $.Values $component }}
 {{- $sel := dict "root" $ "component" $component }}
@@ -31,10 +32,10 @@ spec:
       labels:
         {{- include "orders.selector" $sel | nindent 8 }}
     spec:
+      serviceAccountName: {{ $.Release.Name }}-{{ $component }}
       automountServiceAccountToken: false
       securityContext:
-        runAsNonRoot: true
-        seccompProfile: { type: RuntimeDefault }
+        {{- include "orders.podSecurityContext" $ | nindent 8 }}
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
@@ -49,6 +50,14 @@ spec:
           env:
             - name: MODE
               value: {{ $component }}
+            - name: QUEUE_DRIVER
+              value: {{ $.Values.queue.driver }}
+            {{- if eq $.Values.queue.driver "sqs" }}
+            - name: SQS_QUEUE
+              value: {{ required "queue.sqs.name is required" $.Values.queue.sqs.name }}
+            - name: AWS_REGION
+              value: {{ required "aws.region is required" $.Values.aws.region }}
+            {{- else }}
             - name: NATS_URL
               value: {{ $.Values.nats.url }}
             - name: NATS_STREAM
@@ -65,15 +74,15 @@ spec:
                   name: {{ $.Release.Name }}-nats
                   key: password
             {{- end }}
-            - name: DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "orders.dbName" $ }}-app
-                  key: uri
+            {{- end }}
+            - name: DATABASE_URL_FILE
+              value: /etc/orders/database/uri
             {{- if eq $component "worker" }}
             - name: WORK_DURATION
               value: {{ $cfg.workDuration | quote }}
             {{- end }}
+          volumeMounts:
+            - { name: database, mountPath: /etc/orders/database, readOnly: true }
           ports:
             - name: http
               containerPort: 8080
@@ -91,7 +100,7 @@ spec:
           resources:
             {{- toYaml $cfg.resources | nindent 12 }}
           securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities: { drop: [ALL] }
+            {{- include "orders.securityContext" $ | nindent 12 }}
+      volumes:
+        {{- include "orders.dbVolume" (dict "root" $ "user" "app") | nindent 8 }}
 {{- end }}

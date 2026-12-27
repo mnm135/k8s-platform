@@ -1,5 +1,5 @@
 {{- with .Values.nats.auth }}
-{{- if .enabled }}
+{{- if and .enabled (eq $.Values.queue.driver "nats") }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:

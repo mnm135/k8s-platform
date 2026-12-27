@@ -1,0 +1,26 @@
+queue:
+  driver: sqs
+  sqs:
+    name: k8s-platform-dev-orders
+
+aws:
+  region: eu-north-1
+
+externalDatabase:
+  enabled: true
+  secrets:
+    migrator: k8s-platform-dev/orders/migrator
+    app: k8s-platform-dev/orders/app
+
+networkPolicy:
+  gateway:
+    cidrs: [10.10.104.0/24, 10.10.105.0/24]
+  database:
+    cidrs: [10.10.100.0/24, 10.10.101.0/24]
+
+monitoring:
+  enabled: false
+
+route:
+  hostname: orders.dev.emazik.dev
+  frontend: false

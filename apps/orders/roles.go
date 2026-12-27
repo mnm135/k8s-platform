@@ -54,7 +54,9 @@ func setupRoles(ctx context.Context, masterURL, migratorPassword, appPassword st
 		if err := setLogin(ctx, tx, appUser, appPassword); err != nil {
 			return err
 		}
+		database := pgx.Identifier{tx.Conn().Config().Database}.Sanitize()
 		if _, err := tx.Exec(ctx, `
+			GRANT CONNECT ON DATABASE `+database+` TO orders_migrator, orders_app;
 			REVOKE ALL ON SCHEMA public FROM PUBLIC, orders_app;
 			GRANT USAGE, CREATE ON SCHEMA public TO orders_migrator;
 			GRANT USAGE ON SCHEMA public TO orders_app`); err != nil {

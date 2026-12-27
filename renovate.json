@@ -108,6 +108,12 @@
       ]
     },
     {
+      "description": "PostgreSQL: the local databases, the tests and RDS stay on one major version, so a new one is a deliberate upgrade: only on request from the Dependency Dashboard",
+      "matchPackageNames": ["ghcr.io/cloudnative-pg/postgresql", "postgres"],
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
       "description": "A Kubernetes minor version for kind is a deliberate upgrade (kind CLI, kubeconform schema version): only on request from the Dependency Dashboard",
       "matchPackageNames": ["kindest/node"],
       "matchUpdateTypes": ["major", "minor"],

@@ -60,6 +60,8 @@ func newRoleSetup(t *testing.T) roleSetup {
 		exec(t, admin, `CREATE ROLE `+masterUser+` LOGIN CREATEROLE CREATEDB PASSWORD '`+password+`'`)
 	}
 	exec(t, admin, `CREATE DATABASE `+s.database+` OWNER `+masterUser)
+	// CloudNativePG does the same; a new database otherwise lets everyone connect.
+	exec(t, admin, `REVOKE CONNECT ON DATABASE `+s.database+` FROM PUBLIC`)
 	return s
 }
 

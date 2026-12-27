@@ -9,5 +9,5 @@ spec:
     {{- include "orders.selector" (dict "root" . "component" "api") | nindent 4 }}
   ports:
     - name: http
-      port: 80
+      port: 8080
       targetPort: http

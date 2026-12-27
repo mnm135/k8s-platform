@@ -1,8 +1,8 @@
 {{- with .Values.worker.autoscaling }}
 {{- if .enabled }}
 {{- /*
-KEDA polls the NATS monitoring endpoint for the number of messages pending for the worker
-consumer and drives an HPA it creates: replicas = ceil(pending / lagThreshold), within
+KEDA polls the queue for the number of orders waiting for the worker (on SQS also those being
+processed) and drives an HPA it creates: replicas = ceil(waiting / lagThreshold), within
 minReplicas..maxReplicas. Scaling from and to zero is done by KEDA itself.
 */}}
 apiVersion: keda.sh/v1alpha1
@@ -19,6 +19,15 @@ spec:
   pollingInterval: {{ .pollingInterval }}
   cooldownPeriod: {{ .cooldownPeriod }}
   triggers:
+    {{- if eq $.Values.queue.driver "sqs" }}
+    - type: aws-sqs-queue
+      metadata:
+        queueURL: {{ $.Values.queue.sqs.name }}
+        awsRegion: {{ $.Values.aws.region }}
+        queueLength: {{ .lagThreshold | quote }}
+      authenticationRef:
+        name: {{ $.Release.Name }}-worker
+    {{- else }}
     - type: nats-jetstream
       metadata:
         natsServerMonitoringEndpoint: {{ .natsMonitoringEndpoint | quote }}
@@ -26,5 +35,19 @@ spec:
         stream: {{ include "orders.natsStream" $ }}
         consumer: worker
         lagThreshold: {{ .lagThreshold | quote }}
+    {{- end }}
+{{- if eq $.Values.queue.driver "sqs" }}
+---
+# The IAM role of the KEDA operator.
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: {{ $.Release.Name }}-worker
+  labels:
+    {{- include "orders.labels" $ | nindent 4 }}
+spec:
+  podIdentity:
+    provider: aws
+{{- end }}
 {{- end }}
 {{- end }}

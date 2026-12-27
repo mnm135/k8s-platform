@@ -3,6 +3,14 @@ image:
   tag: ""
   pullPolicy: IfNotPresent
 
+queue:
+  driver: nats # or sqs
+  sqs:
+    name: ""
+
+aws:
+  region: ""
+
 nats:
   url: nats://nats.nats.svc:4222
   # Empty: the namespace, so environments sharing one NATS server keep separate queues.
@@ -34,6 +42,7 @@ worker:
     enabled: true
     minReplicas: 0
     maxReplicas: 10
+    # Waiting orders per worker, with either queue.
     lagThreshold: 5
     pollingInterval: 10
     cooldownPeriod: 120
@@ -61,6 +70,8 @@ monitoring:
 networkPolicy:
   enabled: true
   gateway:
+    # Set for a load balancer outside the cluster, instead of the pods below.
+    cidrs: []
     namespace: envoy-gateway-system
     podLabels:
       gateway.envoyproxy.io/owning-gateway-name: platform
@@ -73,6 +84,12 @@ networkPolicy:
     podLabels:
       app.kubernetes.io/name: nats
     port: 4222
+  # With the sqs driver. SQS has no fixed addresses.
+  sqs:
+    cidrs: ["0.0.0.0/0"]
+  # With externalDatabase.
+  database:
+    cidrs: []
   cnpgOperator:
     namespace: cnpg-system
     podLabels:
@@ -81,7 +98,25 @@ networkPolicy:
     cidrs: ["0.0.0.0/0"]
     port: 6443
 
+# A PostgreSQL server outside the cluster, instead of CloudNativePG. Its passwords come from
+# AWS Secrets Manager: JSON with "username" and "password".
+externalDatabase:
+  enabled: false
+  host: ""
+  port: 5432
+  name: orders
+  sslMode: require
+  refreshInterval: 1m
+  secrets:
+    master: ""
+    migrator: ""
+    app: ""
+
 postgres:
+  # The major version of RDS and of the integration tests.
+  image:
+    repository: ghcr.io/cloudnative-pg/postgresql
+    tag: 18.7-minimal-trixie@sha256:ab3f69f6704b134a409636e74c0f7f6c6550826511687d9ae720ff0488612da0
   instances: 1
   storageSize: 1Gi
   resources:
@@ -90,6 +125,8 @@ postgres:
 
 route:
   enabled: true
+  # Whether the API also serves the page at /.
+  frontend: true
   hostname: orders.platform.localhost
   gateway:
     name: platform

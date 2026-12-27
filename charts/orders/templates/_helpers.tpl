@@ -12,7 +12,7 @@ app.kubernetes.io/instance: {{ .root.Release.Name }}
 app.kubernetes.io/component: {{ .component }}
 {{- end }}
 
-{{/* Name of the CloudNativePG cluster; the operator creates the Secret "<name>-app". */}}
+{{/* Name of the CloudNativePG cluster; the operator (or External Secrets) creates the Secret "<name>-app". */}}
 {{- define "orders.dbName" -}}
 {{ .Release.Name }}-db
 {{- end }}
@@ -25,4 +25,30 @@ app.kubernetes.io/component: {{ .component }}
 {{/* NATS account of this release; defaults to the namespace, one account per environment. */}}
 {{- define "orders.natsAccount" -}}
 {{ .Values.nats.account | default .Release.Namespace }}
+{{- end }}
+
+{{/* Mounted as a file, so that the app reads a rotated password without a restart. */}}
+{{- define "orders.dbVolume" -}}
+- name: database
+  secret:
+    secretName: {{ include "orders.dbName" .root }}-{{ .user }}
+{{- end }}
+
+{{- define "orders.podSecurityContext" -}}
+runAsNonRoot: true
+seccompProfile: { type: RuntimeDefault }
+{{- end }}
+
+{{- define "orders.securityContext" -}}
+allowPrivilegeEscalation: false
+readOnlyRootFilesystem: true
+capabilities: { drop: [ALL] }
+{{- end }}
+
+{{- define "orders.validate" -}}
+{{- /* A policy rule with an empty list of addresses would allow every address. */}}
+{{- $np := .Values.networkPolicy }}
+{{- if and $np.enabled .Values.externalDatabase.enabled (not $np.database.cidrs) }}{{ fail "networkPolicy.database.cidrs is required" }}{{ end }}
+{{- if and $np.enabled (eq .Values.queue.driver "sqs") (not $np.sqs.cidrs) }}{{ fail "networkPolicy.sqs.cidrs is required" }}{{ end }}
+{{- if not (has .Values.queue.driver (list "nats" "sqs")) }}{{ fail "queue.driver must be nats or sqs" }}{{ end }}
 {{- end }}

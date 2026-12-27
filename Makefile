@@ -24,6 +24,8 @@ LOAD_DURATION  ?= 1m
 LOAD_ENV       ?= prod
 LOAD_HOST      := $(if $(filter prod,$(LOAD_ENV)),orders,orders-$(LOAD_ENV)).platform.localhost
 
+# Placeholders for what the Argo CD cluster Secret provides on EKS.
+ORDERS_EKS_ARGS := --set externalDatabase.host=db.example.com --set externalDatabase.secrets.master=example
 CRD_SCHEMAS := https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
 
 .PHONY: help
@@ -194,9 +196,11 @@ lint: ## Run pre-commit hooks (incl. Terraform: fmt, validate, tflint, Checkov) 
 	    -kubernetes-version $${target##*:} -schema-location default -schema-location '$(CRD_SCHEMAS)'; \
 	done
 	helm lint --strict $(ORDERS_CHART)
-	@set -e -o pipefail; for values in gitops/envs/*/orders/values.yaml; do \
-	  env=$$(basename $$(dirname $$(dirname $$values))); echo "orders-$$env:"; \
-	  helm lint --strict $(ORDERS_CHART) --values $$values --quiet; \
-	  helm template orders $(ORDERS_CHART) --namespace orders-$$env --values $$values | kubeconform -strict -summary \
+	@set -e -o pipefail; for values in gitops/envs/*/orders/values*.yaml; do \
+	  dir=$$(dirname $$values); env=$$(basename $$(dirname $$dir)); echo "orders-$$env ($$(basename $$values)):"; \
+	  set -- --values $$dir/values.yaml; \
+	  case $$values in *-eks.yaml) set -- "$$@" --values $$values $(ORDERS_EKS_ARGS);; esac; \
+	  helm lint --strict $(ORDERS_CHART) "$$@" --quiet; \
+	  helm template orders $(ORDERS_CHART) --namespace orders-$$env "$$@" | kubeconform -strict -summary \
 	    -kubernetes-version 1.36.0 -schema-location default -schema-location '$(CRD_SCHEMAS)'; \
 	done
