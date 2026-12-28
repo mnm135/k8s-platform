@@ -1,5 +1,5 @@
 image:
-  tag: "sha-7be29e0"
+  tag: "sha-89cd2c5"
 
 api:
   replicas: 1
