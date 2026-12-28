@@ -34,7 +34,7 @@ repos:
           - --args=--config=__GIT_WORKING_DIR__/infra/terraform/.tflint.hcl
 
   - repo: https://github.com/bridgecrewio/checkov
-    rev: 3.4.15
+    rev: 3.4.17
     hooks:
       - id: checkov
         args: [--framework, terraform, --quiet, --compact, --skip-path, \.terraform]
