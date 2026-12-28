@@ -1,0 +1,63 @@
+# The annotations come from the cluster Secret that env.sh writes (ADR 0037).
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: orders
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "6"
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - matrix:
+        generators:
+          - clusters:
+              selector:
+                matchLabels:
+                  env: dev
+          - git:
+              repoURL: https://github.com/mnm135/k8s-platform.git
+              revision: main
+              files:
+                - path: "gitops/envs/{{ .metadata.labels.env }}/orders/config.yaml"
+  template:
+    metadata:
+      name: orders-{{ .metadata.labels.env }}
+      labels:
+        env: "{{ .metadata.labels.env }}"
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io
+    spec:
+      project: apps
+      sources:
+        - repoURL: ghcr.io/mnm135/k8s-platform/charts
+          chart: orders
+          targetRevision: "{{ .chartVersion }}"
+          helm:
+            releaseName: orders
+            valueFiles:
+              - $values/gitops/envs/{{ .metadata.labels.env }}/orders/values.yaml
+              - $values/gitops/envs/{{ .metadata.labels.env }}/orders/values-eks.yaml
+            valuesObject:
+              image:
+                repository: "{{ .metadata.annotations.ecr_registry }}/orders"
+              externalDatabase:
+                host: "{{ .metadata.annotations.orders_database_host }}"
+                secrets:
+                  master: "{{ .metadata.annotations.orders_database_master_secret_name }}"
+        - repoURL: https://github.com/mnm135/k8s-platform.git
+          targetRevision: main
+          ref: values
+      destination:
+        server: "{{ .server }}"
+        namespace: orders-{{ .metadata.labels.env }}
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+        retry:
+          limit: 5
+          backoff: { duration: 10s, factor: 2, maxDuration: 3m }

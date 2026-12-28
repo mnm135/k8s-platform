@@ -68,9 +68,40 @@ write_kubeconfig() {
   chmod 600 "$kubeconfig"
 }
 
+# What Argo CD needs to know about the account and is not in Git (ADR 0037). Visible in its UI: no passwords.
+register_cluster() {
+  local host master
+  host=$(terraform -chdir="${env}/services" output -raw database_host) || exit 1
+  master=$(terraform -chdir="${env}/services" output -raw database_master_secret_name) || exit 1
+  KUBECONFIG="$kubeconfig" kubectl --context "$context" apply --server-side --field-manager=k8s-platform-env -f - <<EOF
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argocd
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: in-cluster
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: cluster
+    env: "${env}"
+  annotations:
+    ecr_registry: "${account_id}.dkr.ecr.${region}.amazonaws.com"
+    orders_database_host: "${host}"
+    orders_database_master_secret_name: "${master}"
+stringData:
+  name: in-cluster
+  server: https://kubernetes.default.svc
+  config: '{"tlsClientConfig":{"insecure":false}}'
+EOF
+}
+
 bootstrap_argocd() {
   echo ">> Argo CD on ${cluster}"
   write_kubeconfig
+  register_cluster
   KUBECONFIG="$kubeconfig" ../../../gitops/bootstrap/bootstrap.sh "$context"
 }
 
@@ -203,10 +234,20 @@ wait_for_gateway() {
 }
 
 upload_frontend() {
-  local bucket
+  local bucket image commit page
   bucket=$(terraform -chdir="${env}/edge" output -raw frontend_bucket)
-  echo ">> Uploading the frontend"
-  aws s3 cp ../../../apps/orders/index.html "s3://${bucket}/index.html" --region "$region" \
+  image=$(KUBECONFIG="$kubeconfig" kubectl --context "$context" -n "orders-${env}" get deployment orders-api \
+    -o jsonpath='{.spec.template.spec.containers[0].image}')
+  if [[ ! "$image" =~ :sha-([0-9a-f]{7,40})$ ]]; then
+    echo "Cannot read the commit from the image of orders-api: '${image##*/}'." >&2
+    exit 1
+  fi
+  commit=${BASH_REMATCH[1]}
+  page="${commit}:apps/orders/index.html"
+  git cat-file -e "$page" 2>/dev/null || git fetch --quiet origin main
+  git cat-file -e "$page"
+  echo ">> Uploading the frontend of ${commit}, the version of the API"
+  git show "$page" | aws s3 cp - "s3://${bucket}/index.html" --region "$region" \
     --content-type "text/html; charset=utf-8" --cache-control no-cache
 }
 

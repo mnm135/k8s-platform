@@ -23,7 +23,6 @@ spec:
     - public.ecr.aws/karpenter
     - https://github.com/kubernetes-sigs/gateway-api.git
     - https://aws.github.io/eks-charts
-    - https://stefanprodan.github.io/podinfo
   destinations:
     - server: https://kubernetes.default.svc
       namespace: "*"

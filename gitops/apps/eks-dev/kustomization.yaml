@@ -4,9 +4,11 @@ resources:
   - ../base
   - admission-policies.yaml
   - alb-gateway.yaml
+  - apps-project.yaml
   - aws-load-balancer-controller.yaml
   - gateway-api.yaml
   - karpenter-nodes.yaml
   - karpenter.yaml
-  - podinfo.yaml
+  - network-baseline.yaml
+  - orders.yaml
   - storage.yaml

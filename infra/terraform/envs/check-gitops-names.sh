@@ -18,6 +18,19 @@ expect() {
   fi
 }
 
+# The /24 ranges that modules/network gives to one kind of subnets in an environment.
+subnet_ranges() {
+  local network="infra/terraform/envs/$2/network/main.tf" first prefix zones i
+  first=$(sed -n "s/^  $1 *= .*, 8, \([0-9]*\) + i.*/\1/p" infra/terraform/modules/network/main.tf)
+  prefix=$(sed -n 's/^  vpc_cidr *= *"\([0-9]*\.[0-9]*\)\..*/\1/p' "$network")
+  zones=$(sed -n 's/^  azs *= *//p' "$network" | tr ',' '\n' | grep -c '"' || true)
+  for ((i = 0; i < zones; i++)); do echo "${prefix}.$((first + i)).0/24"; done
+}
+
+policy_cidrs() {
+  awk -v key="  $1:" '$0 == key {f=1; next} f {print; exit}' "$2" | grep -o '[0-9.]*/[0-9]*' || true
+}
+
 for class in gitops/platform/karpenter/eks-*/ec2nodeclass.yaml; do
   env=$(basename "$(dirname "$class")")
   env=${env#eks-}
@@ -65,21 +78,11 @@ for app in gitops/apps/eks-*/aws-load-balancer-controller.yaml; do
     "$(values hostname "gitops/platform/alb-gateway/eks-${env}/gateway.yaml")"
   expect "envs/${env}/base certificates for the hostname" "$hostname" \
     "$(sed -n 's/^  app_hostname *= *"\(.*\)"$/\1/p' "infra/terraform/envs/${env}/base/dns.tf")"
-
-  network="infra/terraform/envs/${env}/network/main.tf"
-  first=$(sed -n 's/^  load_balancer_subnets *= .*, 8, \([0-9]*\) + i.*/\1/p' infra/terraform/modules/network/main.tf)
-  prefix=$(sed -n 's/^  vpc_cidr *= *"\([0-9]*\.[0-9]*\)\..*/\1/p' "$network")
-  zones=$(sed -n 's/^  azs *= *//p' "$network" | tr ',' '\n' | grep -c '"' || true)
-  ranges=$(for ((i = 0; i < zones; i++)); do echo "${prefix}.$((first + i)).0/24"; done)
-  for policy in gitops/platform/*/eks-"${env}"/allow-from-alb.yaml; do
-    expect "${policy} subnets of the ALB" "$ranges" "$(sed -n 's/.*cidr: \([0-9./]*\).*/\1/p' "$policy")"
-  done
 done
 
 for values in gitops/envs/*/orders/values-eks.yaml; do
   env=$(basename "$(dirname "$(dirname "$values")")")
   services="infra/terraform/envs/${env}/services/main.tf"
-  network="infra/terraform/envs/${env}/network/main.tf"
   name=$(sed -n 's/^  name *= *"\(.*\)"$/\1/p' "$services")
 
   expect "${services} name (cluster and VPC)" \
@@ -89,12 +92,12 @@ for values in gitops/envs/*/orders/values-eks.yaml; do
   expect "${values} migrator secret" "${name}/orders/migrator" "$(values migrator "$values")"
   expect "${values} app secret" "${name}/orders/app" "$(values app "$values")"
 
-  first=$(sed -n 's/^  isolated_subnets *= .*, 8, \([0-9]*\) + i.*/\1/p' infra/terraform/modules/network/main.tf)
-  prefix=$(sed -n 's/^  vpc_cidr *= *"\([0-9]*\.[0-9]*\)\..*/\1/p' "$network")
-  zones=$(sed -n 's/^  azs *= *//p' "$network" | tr ',' '\n' | grep -c '"' || true)
-  ranges=$(for ((i = 0; i < zones; i++)); do echo "${prefix}.$((first + i)).0/24"; done)
-  expect "${values} subnets of the database" "$ranges" \
-    "$(awk '/^  database:/ {f=1; next} f {print; exit}' "$values" | grep -o '[0-9.]*/[0-9]*')"
+  expect "${values} subnets of the database" "$(subnet_ranges isolated_subnets "$env")" "$(policy_cidrs database "$values")"
+  expect "${values} subnets of the ALB" "$(subnet_ranges load_balancer_subnets "$env")" "$(policy_cidrs gateway "$values")"
+  expect "${values} hostname" "$(sed -n 's/^  hostname *= *"\(.*\)"$/\1/p' "infra/terraform/envs/${env}/edge/main.tf")" \
+    "$(values hostname "$values")"
+  gateway="gitops/platform/alb-gateway/eks-${env}/gateway.yaml"
+  expect "${gateway} allowed namespaces" "[orders-${env}]" "$(values values "$gateway")"
 done
 
 exit "$failed"
