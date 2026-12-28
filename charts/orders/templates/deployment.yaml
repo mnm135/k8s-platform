@@ -45,7 +45,7 @@ spec:
               {{- include "orders.selector" $sel | nindent 14 }}
       containers:
         - name: orders
-          image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag | default $.Chart.AppVersion }}"
+          image: {{ include "orders.image" $ | quote }}
           imagePullPolicy: {{ $.Values.image.pullPolicy }}
           env:
             - name: MODE

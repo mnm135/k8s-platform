@@ -120,10 +120,9 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "A Kubernetes minor version for kind is a deliberate upgrade (kind CLI, kubeconform schema version): only on request from the Dependency Dashboard",
+      "description": "kind stays on the Kubernetes minor version of EKS: change it here together with the EKS version and the kubeconform schema version",
       "matchPackageNames": ["kindest/node"],
-      "matchUpdateTypes": ["major", "minor"],
-      "dependencyDashboardApproval": true
+      "allowedVersions": "/^v1\\.36\\./"
     },
     {
       "description": "Terraform: CLI version, providers with their lock files and the tflint AWS ruleset in one pull request, reviewed with a plan",

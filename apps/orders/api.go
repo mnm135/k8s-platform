@@ -46,15 +46,10 @@ func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, wake chan<- struct{}) {
 			httpError(w, err)
 			return
 		}
-		defer rows.Close()
-		orders := []order{}
-		for rows.Next() {
-			var o order
-			if err := rows.Scan(&o.ID, &o.Item, &o.Status, &o.CreatedAt); err != nil {
-				httpError(w, err)
-				return
-			}
-			orders = append(orders, o)
+		orders, err := pgx.CollectRows(rows, pgx.RowToStructByPos[order])
+		if err != nil {
+			httpError(w, err)
+			return
 		}
 		writeJSON(w, http.StatusOK, orders)
 	}))

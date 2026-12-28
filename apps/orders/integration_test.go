@@ -400,6 +400,32 @@ func TestSchemaCheck(t *testing.T) {
 	}
 }
 
+func TestListReportsErrorDuringExecution(t *testing.T) {
+	db := newTestDB(t)
+	mux := http.NewServeMux()
+	registerAPI(mux, db, make(chan struct{}, 1))
+	list := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/orders", nil))
+		return rec
+	}
+	if rec := list(); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Fatalf("empty list: status %d, body %q, want 200 and []", rec.Code, rec.Body)
+	}
+
+	// The view accepts the query and fails only when it returns the rows.
+	if _, err := db.Exec(t.Context(), `
+		INSERT INTO orders (item) VALUES ('book');
+		ALTER TABLE orders RENAME TO orders_table;
+		CREATE FUNCTION broken() RETURNS text LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'broken'; END $$;
+		CREATE VIEW orders AS SELECT id, broken() AS item, status, created_at FROM orders_table`); err != nil {
+		t.Fatal(err)
+	}
+	if rec := list(); rec.Code != http.StatusInternalServerError {
+		t.Errorf("failed query: status %d, body %q, want 500", rec.Code, rec.Body)
+	}
+}
+
 func TestOrderGoesFromAPIToWorker(t *testing.T) {
 	db, q := newTestDB(t), newTestQueue(t)
 	wake := outbox(t, db, q)

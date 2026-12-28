@@ -1,0 +1,10 @@
+# The Application that applies the baseline sets the real name (kustomize.namespace).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: baseline
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.36
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false

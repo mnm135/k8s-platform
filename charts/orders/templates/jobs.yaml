@@ -27,7 +27,7 @@ spec:
         {{- include "orders.podSecurityContext" $ | nindent 8 }}
       containers:
         - name: {{ $mode }}
-          image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag | default $.Chart.AppVersion }}"
+          image: {{ include "orders.image" $ | quote }}
           imagePullPolicy: {{ $.Values.image.pullPolicy }}
           env:
             - name: MODE

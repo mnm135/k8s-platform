@@ -1,9 +1,13 @@
 {{- define "orders.labels" -}}
 app.kubernetes.io/name: orders
 app.kubernetes.io/instance: {{ .Release.Name }}
-app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+app.kubernetes.io/version: {{ regexReplaceAll "[^A-Za-z0-9_.-]" (.Values.image.tag | toString) "-" | trunc 63 | trimAll "-_." | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+{{- end }}
+
+{{- define "orders.image" -}}
+{{ .Values.image.repository }}:{{ required "image.tag is required" .Values.image.tag }}
 {{- end }}
 
 {{- define "orders.selector" -}}

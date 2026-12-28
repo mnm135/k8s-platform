@@ -11,6 +11,8 @@ spec:
     repoURL: https://github.com/mnm135/k8s-platform.git
     targetRevision: main
     path: policies/network/baseline
+    kustomize:
+      namespace: orders-dev
   destination:
     server: https://kubernetes.default.svc
     namespace: orders-dev
@@ -18,8 +20,6 @@ spec:
     automated:
       prune: true
       selfHeal: true
-    syncOptions:
-      - CreateNamespace=true
     retry:
       limit: 5
       backoff: { duration: 10s, factor: 2, maxDuration: 3m }
