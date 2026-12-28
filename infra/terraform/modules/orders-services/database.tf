@@ -26,9 +26,11 @@ resource "aws_db_parameter_group" "this" {
   description = "PostgreSQL of ${local.name}"
   family      = "postgres${split(".", var.engine_version)[0]}"
 
+  # Already the default of RDS, which always reports it as pending-reboot; "immediate" would show a change in every plan.
   parameter {
-    name  = "rds.force_ssl"
-    value = "1"
+    name         = "rds.force_ssl"
+    value        = "1"
+    apply_method = "pending-reboot"
   }
 
   # ALTER ROLE has a password in its text. These two keep it out of the log, also when it fails.
