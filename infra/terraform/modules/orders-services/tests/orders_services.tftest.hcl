@@ -66,6 +66,7 @@ variables {
   deletion_protection      = false
   retain_backups           = false
   apply_immediately        = true
+  alarm_topic_arn          = "arn:aws:sns:eu-north-1:111122223333:k8s-platform-test-alerts"
 }
 
 run "uses_the_names_the_chart_expects" {
@@ -240,4 +241,42 @@ run "rejects_a_major_version_only" {
   }
 
   expect_failures = [var.engine_version]
+}
+
+run "sends_every_alarm_to_the_topic" {
+  assert {
+    condition     = length(aws_cloudwatch_metric_alarm.this) == 4 && alltrue([for a in aws_cloudwatch_metric_alarm.this : a.alarm_actions == toset([var.alarm_topic_arn]) && startswith(a.alarm_name, "k8s-platform-test-")])
+    error_message = "The topic accepts only alarms with the prefix of the environment."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.this["dead-letter-queue"].dimensions == tomap({ QueueName = "k8s-platform-test-orders-dlq" }) &&
+      aws_cloudwatch_metric_alarm.this["dead-letter-queue"].metric_name == "ApproximateNumberOfMessagesVisible" &&
+      aws_cloudwatch_metric_alarm.this["dead-letter-queue"].threshold == 1 &&
+      aws_cloudwatch_metric_alarm.this["queue-age"].dimensions == tomap({ QueueName = "k8s-platform-test-orders" })
+    )
+    error_message = "One message in the dead-letter queue is enough for an alarm; the age is of the main queue."
+  }
+
+}
+
+run "alarms_fire_in_the_right_direction_and_time" {
+  assert {
+    condition = {
+      for key, a in aws_cloudwatch_metric_alarm.this :
+      key => "${a.namespace} ${a.metric_name} ${a.statistic} ${a.comparison_operator} ${a.threshold} ${a.evaluation_periods}x${a.period}s ${a.treat_missing_data}"
+      } == {
+      dead-letter-queue = "AWS/SQS ApproximateNumberOfMessagesVisible Maximum GreaterThanOrEqualToThreshold 1 1x60s notBreaching"
+      queue-age         = "AWS/SQS ApproximateAgeOfOldestMessage Maximum GreaterThanOrEqualToThreshold 300 3x60s notBreaching"
+      database-cpu      = "AWS/RDS CPUUtilization Average GreaterThanOrEqualToThreshold 80 15x60s missing"
+      database-storage  = "AWS/RDS FreeStorageSpace Minimum LessThanThreshold 4294967296 5x60s missing"
+    }
+    error_message = "The alarms must match ADR 0038. Storage is in bytes: less than 20% of 20 GiB."
+  }
+
+  assert {
+    condition     = alltrue([for key in ["database-cpu", "database-storage"] : aws_cloudwatch_metric_alarm.this[key].dimensions == tomap({ DBInstanceIdentifier = "k8s-platform-test-orders" })])
+    error_message = "The database alarms must watch the database of this module."
+  }
 }

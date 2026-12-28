@@ -295,6 +295,16 @@ destroy_services() {
   fi
 }
 
+warn_without_alarm_email() {
+  local topic="arn:aws:sns:${region}:${account_id}:${cluster}-alerts" confirmed
+  if ! confirmed=$(aws sns list-subscriptions-by-topic --region "$region" --topic-arn "$topic" --output text \
+    --query "Subscriptions[?Protocol=='email' && starts_with(SubscriptionArn, 'arn:')].SubscriptionArn"); then
+    echo "WARNING: cannot check the e-mail subscription of ${cluster}-alerts." >&2
+  elif [ -z "$confirmed" ]; then
+    echo "WARNING: ${cluster}-alerts has no confirmed e-mail subscription, so nobody receives the alarms." >&2
+  fi
+}
+
 explain_cloudfront_group() {
   local group
   group=$(aws ec2 describe-security-groups --region "$region" \
@@ -372,6 +382,7 @@ case "$command" in
     url=$(terraform -chdir="${env}/edge" output -raw url)
     echo ">> ${url}"
     echo ">> ${env} is up and billed by the hour until: make aws-destroy ENV=${env}"
+    warn_without_alarm_email
     ;;
   destroy)
     check_cluster_cleanup

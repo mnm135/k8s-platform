@@ -61,6 +61,7 @@ jobs:
       AWS_ACCOUNT_ID: ${{ secrets.AWS_DEV_ACCOUNT_ID }}
       STATE_ACCOUNT_ID: ${{ secrets.AWS_MANAGEMENT_ACCOUNT_ID }}
       TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
+      TF_VARS_JSON: ${{ secrets.DEV_BASE_TF_VARS }}
 
   dev-network:
     name: envs/dev/network

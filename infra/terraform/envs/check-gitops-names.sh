@@ -83,7 +83,7 @@ done
 for values in gitops/envs/*/orders/values-eks.yaml; do
   env=$(basename "$(dirname "$(dirname "$values")")")
   services="infra/terraform/envs/${env}/services/main.tf"
-  name=$(sed -n 's/^  name *= *"\(.*\)"$/\1/p' "$services")
+  name=$(sed -n 's/^  name *= *"\(.*\)"$/\1/p;/^}/q' "$services")
 
   expect "${services} name (cluster and VPC)" \
     "$(sed -n 's/^  name *= *"\(.*\)"$/\1/p' "infra/terraform/envs/${env}/eks/main.tf")" "$name"

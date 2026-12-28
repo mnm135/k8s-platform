@@ -40,12 +40,14 @@ variables {
 
   load_balancer = {
     arn               = "arn:aws:elasticloadbalancing:eu-north-1:111111111111:loadbalancer/app/test/1"
+    arn_suffix        = "app/test/1"
     dns_name          = "internal-test.eu-north-1.elb.amazonaws.com"
     vpc_id            = "vpc-1"
     security_group_id = "sg-alb"
   }
 
   frontend_bucket_name = "frontend"
+  alarm_topic_arn      = "arn:aws:sns:eu-north-1:111111111111:test-alerts"
 }
 
 run "only_cloudfront_reaches_the_load_balancer" {
@@ -226,4 +228,27 @@ run "rejects_rate_limit_with_a_fraction" {
   }
 
   expect_failures = [var.rate_limit]
+}
+
+run "reports_errors_of_the_app_and_of_the_load_balancer" {
+  assert {
+    condition     = toset([for a in aws_cloudwatch_metric_alarm.alb_5xx : a.metric_name]) == toset(["HTTPCode_Target_5XX_Count", "HTTPCode_ELB_5XX_Count"])
+    error_message = "Without a ready pod only the load balancer returns errors, so both metrics need an alarm."
+  }
+
+  assert {
+    condition = alltrue([
+      for a in aws_cloudwatch_metric_alarm.alb_5xx :
+      a.dimensions == tomap({ LoadBalancer = "app/test/1" }) && a.alarm_actions == toset([var.alarm_topic_arn]) && a.treat_missing_data == "notBreaching"
+    ])
+    error_message = "The alarms must watch this load balancer and notify the topic; no traffic is not an error."
+  }
+
+  assert {
+    condition = alltrue([
+      for a in aws_cloudwatch_metric_alarm.alb_5xx :
+      "${a.namespace} ${a.statistic} ${a.comparison_operator} ${a.threshold} ${a.evaluation_periods}x${a.period}s" == "AWS/ApplicationELB Sum GreaterThanOrEqualToThreshold 5 1x300s"
+    ])
+    error_message = "The alarms must fire at 5 errors in 5 minutes (ADR 0038)."
+  }
 }

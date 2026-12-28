@@ -30,3 +30,9 @@ variable "github_oidc_subject_prefix" {
   type        = string
   default     = "repo:mnm135@14141117/k8s-platform@1488690542"
 }
+
+variable "alert_email" {
+  description = "Address that receives CloudWatch alarms. Comes from the DEV_BASE_TF_VARS secret; not committed."
+  type        = string
+  sensitive   = true
+}

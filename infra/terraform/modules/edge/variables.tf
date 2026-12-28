@@ -24,9 +24,10 @@ variable "certificate_arn" {
 }
 
 variable "load_balancer" {
-  description = "Internal ALB behind /api/*: ARN, DNS name, VPC and the security group that decides who may connect."
+  description = "Internal ALB behind /api/*: ARN and its suffix (the CloudWatch dimension), DNS name, VPC and the security group that decides who may connect."
   type = object({
     arn               = string
+    arn_suffix        = string
     dns_name          = string
     vpc_id            = string
     security_group_id = string
@@ -51,4 +52,9 @@ variable "rate_limit" {
     )
     error_message = "rate_limit must be a whole number from 10 to 2000000000 (AWS WAF limits)."
   }
+}
+
+variable "alarm_topic_arn" {
+  description = "SNS topic that receives the alarms."
+  type        = string
 }

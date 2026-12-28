@@ -110,3 +110,8 @@ variable "log_retention_days" {
   type        = number
   default     = 7
 }
+
+variable "alarm_topic_arn" {
+  description = "SNS topic that receives the alarms."
+  type        = string
+}

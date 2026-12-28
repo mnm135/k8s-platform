@@ -20,6 +20,10 @@ data "aws_security_group" "nodes" {
   tags   = { "karpenter.sh/discovery" = local.name }
 }
 
+data "aws_sns_topic" "alerts" {
+  name = "${local.name}-alerts"
+}
+
 module "orders_services" {
   source = "../../../modules/orders-services"
 
@@ -39,4 +43,6 @@ module "orders_services" {
   apply_immediately     = true
 
   password_versions = { migrator = 1, app = 1 }
+
+  alarm_topic_arn = data.aws_sns_topic.alerts.arn
 }
