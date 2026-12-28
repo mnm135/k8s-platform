@@ -99,6 +99,12 @@
       "groupName": "go modules"
     },
     {
+      "description": "Python packages of the notifier Lambda: non-major updates in one pull request",
+      "matchManagers": ["pip_requirements"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "notifier packages"
+    },
+    {
       "description": "Platform charts reach every environment on the cluster in one sync: one pull request per chart, never merged automatically",
       "matchManagers": ["argocd"],
       "addLabels": ["platform"],

@@ -1,0 +1,175 @@
+name: publish-image
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: Directory in apps/ and name of the image in GHCR and ECR.
+        type: string
+        required: true
+      platforms:
+        type: string
+        required: true
+      attestations:
+        type: boolean
+        default: true
+      runner:
+        type: string
+        default: ubuntu-24.04
+    secrets:
+      AWS_DEV_ACCOUNT_ID:
+        required: true
+      AWS_PROD_ACCOUNT_ID:
+        required: true
+    outputs:
+      tag:
+        value: ${{ jobs.publish.outputs.tag }}
+      commit:
+        value: ${{ jobs.publish.outputs.commit }}
+      digest:
+        value: ${{ jobs.publish.outputs.digest }}
+
+permissions: {}
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}/${{ inputs.name }}
+  CONTEXT: apps/${{ inputs.name }}
+
+jobs:
+  publish:
+    name: publish (GHCR)
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      commit: ${{ steps.version.outputs.commit }}
+      digest: ${{ steps.digest.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Image tag from the last change to the app
+        id: version
+        run: |
+          commit=$(git log -1 --format=%H -- "$CONTEXT")
+          echo "commit=${commit}" >> "$GITHUB_OUTPUT"
+          echo "tag=sha-${commit:0:7}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Already published?
+        id: exists
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          # Only a clear "not found" starts a build: after any other registry error a
+          # rebuild would overwrite a tag that an environment may already run.
+          if out=$(docker buildx imagetools inspect "${IMAGE}:${TAG}" 2>&1); then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "${IMAGE}:${TAG} already exists, skipping the build."
+          elif grep -qF "${IMAGE}:${TAG}: not found" <<<"$out"; then
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "$out"
+            echo "::error::Cannot tell whether ${IMAGE}:${TAG} exists; run the job again."
+            exit 1
+          fi
+      - name: OCI labels
+        id: meta
+        if: steps.exists.outputs.published == 'false'
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          tags: type=raw,value=${{ steps.version.outputs.tag }}
+      - name: docker build and push
+        if: steps.exists.outputs.published == 'false'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ env.CONTEXT }}
+          platforms: ${{ inputs.platforms }}
+          provenance: ${{ !inputs.attestations && 'false' || '' }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ inputs.name }}
+          cache-to: type=gha,scope=${{ inputs.name }},mode=max
+      - name: Image digest
+        id: digest
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          digest=$(docker buildx imagetools inspect "${IMAGE}:${TAG}" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+          echo "${IMAGE}:${TAG}@${digest}"
+
+  publish-ecr:
+    name: publish (ECR, ${{ matrix.env }})
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [dev, prod]
+    env:
+      ECR_REPOSITORY: ${{ inputs.name }}
+      ACCOUNT_ID: ${{ (matrix.env == 'dev' && secrets.AWS_DEV_ACCOUNT_ID) || (matrix.env == 'prod' && secrets.AWS_PROD_ACCOUNT_ID) || '' }}
+      TAG: ${{ needs.publish.outputs.tag }}
+      DIGEST: ${{ needs.publish.outputs.digest }}
+    steps:
+      - name: Account of the environment
+        env:
+          TARGET_ENV: ${{ matrix.env }}
+        run: |
+          [[ "$ACCOUNT_ID" =~ ^[0-9]{12}$ ]] || { echo "::error::the account ID secret of ${TARGET_ENV} is missing or not a 12-digit ID"; exit 1; }
+          echo "REGISTRY=${ACCOUNT_ID}.dkr.ecr.eu-north-1.amazonaws.com" >> "$GITHUB_ENV"
+      - name: AWS credentials (push role)
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::${{ env.ACCOUNT_ID }}:role/github-ecr-push
+          role-session-name: gha-ecr-push-${{ github.run_id }}
+          aws-region: eu-north-1
+          mask-aws-account-id: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to ECR
+        run: aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Copy the image from GHCR
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::unexpected digest '${DIGEST}'"; exit 1; }
+          ecr_digest() {
+            aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids "imageTag=${TAG}" \
+              --query 'imageDetails[0].imageDigest' --output text
+          }
+          if out=$(ecr_digest 2>&1); then
+            echo "${ECR_REPOSITORY}:${TAG} already exists, skipping the copy."
+          elif grep -qF ImageNotFoundException <<<"$out"; then
+            # The same digest in ECR: without the flag a single-platform image would get an index around it.
+            docker buildx imagetools create --prefer-index=false --tag "${REGISTRY}/${ECR_REPOSITORY}:${TAG}" "${IMAGE}@${DIGEST}"
+            out=$(ecr_digest)
+          else
+            echo "$out"
+            echo "::error::Cannot tell whether ${ECR_REPOSITORY}:${TAG} exists; run the job again."
+            exit 1
+          fi
+          if [ "$out" != "$DIGEST" ]; then
+            echo "::error::${ECR_REPOSITORY}:${TAG} is ${out} in ECR but ${DIGEST} in GHCR."
+            exit 1
+          fi
+          echo "${ECR_REPOSITORY}:${TAG}@${DIGEST}"

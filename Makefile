@@ -10,6 +10,7 @@ REQUIRED_TOOLS := docker kind kubectl helm kubeconform pre-commit gitleaks
 
 ORDERS_CHART   := charts/orders
 ORDERS_SRC     := apps/orders
+NOTIFIER_SRC   := apps/notifier
 # Same toolchain as the build stage of apps/orders/Dockerfile; used when Go is not installed.
 GO_IMAGE       := golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa
 GO_CACHE_VOLUME := k8s-platform-go-cache
@@ -127,6 +128,13 @@ test-integration: ## Run all Go tests of the orders app against PostgreSQL and N
 	    -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal \
 	    $(GO_IMAGE) go test -tags=integration -count=1 -cover ./...; \
 	fi
+
+.PHONY: test-notifier
+test-notifier: ## Lint and test the notifier Lambda inside its base image, then build it and check that it loads
+	docker build --platform linux/arm64 --target test $(NOTIFIER_SRC)
+	docker build --platform linux/arm64 --provenance=false -t notifier:test $(NOTIFIER_SRC)
+	docker run --rm --platform linux/arm64 --entrypoint python -e IDEMPOTENCY_TABLE=test -e AWS_DEFAULT_REGION=eu-north-1 \
+	  notifier:test -c 'import app; assert callable(app.handler)'
 
 .PHONY: test-terraform-filters
 test-terraform-filters: ## Run the regression tests of the filter for published Terraform output
