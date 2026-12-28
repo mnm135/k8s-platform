@@ -24,3 +24,9 @@ variable "owner" {
   type        = string
   default     = "platform"
 }
+
+variable "notification_email" {
+  description = "Address that receives the e-mails about finished orders. env.sh reads it from SES; not committed."
+  type        = string
+  sensitive   = true
+}

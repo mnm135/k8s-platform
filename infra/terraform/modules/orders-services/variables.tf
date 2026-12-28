@@ -115,3 +115,8 @@ variable "alarm_topic_arn" {
   description = "SNS topic that receives the alarms."
   type        = string
 }
+
+variable "event_routes" {
+  description = "Outputs of the modules that consume events. The worker may publish only after they exist."
+  type        = list(string)
+}

@@ -1,5 +1,7 @@
 locals {
   name = "k8s-platform-dev"
+
+  notifier_image_tag = "sha-d48fbea"
 }
 
 data "aws_vpc" "this" {
@@ -43,6 +45,21 @@ module "orders_services" {
   apply_immediately     = true
 
   password_versions = { migrator = 1, app = 1 }
+
+  event_routes = [module.notifier.event_route]
+
+  alarm_topic_arn = data.aws_sns_topic.alerts.arn
+}
+
+module "notifier" {
+  source = "../../../modules/notifier"
+
+  name           = local.name
+  event_bus_name = module.orders_services.event_bus_name
+  image_uri      = "${var.account_id}.dkr.ecr.${var.region}.amazonaws.com/notifier:${local.notifier_image_tag}"
+
+  sender    = "orders@dev.emazik.dev"
+  recipient = var.notification_email
 
   alarm_topic_arn = data.aws_sns_topic.alerts.arn
 }

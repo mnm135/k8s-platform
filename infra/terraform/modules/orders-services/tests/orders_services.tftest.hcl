@@ -44,6 +44,11 @@ override_resource {
 }
 
 override_resource {
+  target = aws_cloudwatch_event_bus.orders
+  values = { arn = "arn:aws:events:eu-north-1:111122223333:event-bus/k8s-platform-test-orders" }
+}
+
+override_resource {
   target = aws_secretsmanager_secret.database["migrator"]
   values = { arn = "arn:aws:secretsmanager:eu-north-1:111122223333:secret:k8s-platform-test/orders/migrator-AbC123" }
 }
@@ -66,13 +71,14 @@ variables {
   deletion_protection      = false
   retain_backups           = false
   apply_immediately        = true
+  event_routes             = []
   alarm_topic_arn          = "arn:aws:sns:eu-north-1:111122223333:k8s-platform-test-alerts"
 }
 
 run "uses_the_names_the_chart_expects" {
   assert {
-    condition     = output.queue_name == "k8s-platform-test-orders" && aws_db_instance.this.db_name == "orders"
-    error_message = "values-eks.yaml refers to the queue and the database by these names."
+    condition     = output.queue_name == "k8s-platform-test-orders" && output.event_bus_name == "k8s-platform-test-orders" && aws_db_instance.this.db_name == "orders"
+    error_message = "values-eks.yaml refers to the queue, the event bus and the database by these names."
   }
 
   assert {
@@ -142,6 +148,15 @@ run "gives_each_pod_only_its_own_calls" {
       keda   = [{ actions = ["sqs:GetQueueAttributes"], resources = [aws_sqs_queue.orders.arn] }]
     })
     error_message = "The API only sends, the worker only receives, KEDA only reads the length; all on the main queue."
+  }
+
+  assert {
+    condition = jsondecode(aws_iam_role_policy.publish_events.policy).Statement == [{
+      Effect   = "Allow"
+      Action   = ["events:PutEvents"]
+      Resource = ["arn:aws:events:eu-north-1:111122223333:event-bus/k8s-platform-test-orders"]
+    }]
+    error_message = "The worker may publish to this bus only: with a wider right, events for a missing bus are lost without an error (ADR 0039)."
   }
 
   assert {

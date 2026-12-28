@@ -89,6 +89,9 @@ for values in gitops/envs/*/orders/values-eks.yaml; do
     "$(sed -n 's/^  name *= *"\(.*\)"$/\1/p' "infra/terraform/envs/${env}/eks/main.tf")" "$name"
   expect "${services} namespace" "orders-${env}" "$(sed -n 's/^  namespace *= *"\(.*\)"$/\1/p' "$services")"
   expect "${values} queue" "${name}-orders" "$(values name "$values")"
+  expect "${values} event bus" "${name}-orders" "$(values bus "$values")"
+  expect "${services} domain of the sender" "$(sed -n 's/^  zone_name *= *"\(.*\)"$/\1/p' "infra/terraform/envs/${env}/base/dns.tf")" \
+    "$(sed -n 's/^  sender *= *".*@\(.*\)"$/\1/p' "$services")"
   expect "${values} migrator secret" "${name}/orders/migrator" "$(values migrator "$values")"
   expect "${values} app secret" "${name}/orders/app" "$(values app "$values")"
 

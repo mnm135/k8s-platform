@@ -3,6 +3,9 @@ queue:
   sqs:
     name: k8s-platform-dev-orders
 
+events:
+  bus: k8s-platform-dev-orders
+
 aws:
   region: eu-north-1
 

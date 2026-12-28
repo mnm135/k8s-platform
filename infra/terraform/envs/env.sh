@@ -173,6 +173,21 @@ allow_current_ip() {
   export TF_VAR_api_public_access_cidrs="[\"${ip}/32\"]"
 }
 
+find_notification_email() {
+  local found address status
+  found=$(aws sesv2 list-email-identities --region "$region" --output text \
+    --query "EmailIdentities[?IdentityType=='EMAIL_ADDRESS'].[IdentityName,VerificationStatus]") || return 1
+  if [ -z "$found" ] || [ "$(wc -l <<<"$found")" -ne 1 ]; then
+    echo "Expected one e-mail address among the SES identities of envs/${env}/base (docs/operations/email.md)." >&2
+    return 1
+  fi
+  read -r address status <<<"$found"
+  if [ "$status" != SUCCESS ]; then
+    echo "WARNING: the recipient of order e-mails is not verified in SES (${status}), so no e-mail will be sent (docs/operations/email.md)." >&2
+  fi
+  export TF_VAR_notification_email="$address"
+}
+
 skip_without_dependency() {
   local found needs
   case "$1" in
@@ -366,6 +381,7 @@ leftovers() {
 case "$command" in
   plan)
     allow_current_ip
+    find_notification_email
     for stack in "${stacks[@]}"; do
       skip_without_dependency "$stack" || run_stack "$stack" plan
     done
@@ -374,6 +390,7 @@ case "$command" in
   up)
     require_tools kubectl helm
     allow_current_ip
+    find_notification_email
     for stack in "${stacks[@]}"; do run_stack "$stack" apply; done
     bootstrap_argocd
     wait_for_gateway
@@ -385,6 +402,8 @@ case "$command" in
     warn_without_alarm_email
     ;;
   destroy)
+    # The value does not matter for a destroy, and a missing identity must not block it.
+    export TF_VAR_notification_email="unused@example.com"
     check_cluster_cleanup
     [ "$cleanup" = true ] || stop_on_karpenter_instances
     destroy_edge
