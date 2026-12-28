@@ -36,3 +36,9 @@ variable "alert_email" {
   type        = string
   sensitive   = true
 }
+
+variable "notification_email" {
+  description = "Address that receives the e-mails about finished orders. Comes from the DEV_BASE_TF_VARS secret; not committed."
+  type        = string
+  sensitive   = true
+}
