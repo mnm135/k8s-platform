@@ -21,6 +21,8 @@ env:
   DEV_VALUES: gitops/envs/dev/orders/values.yaml
   DEV_CONFIG: gitops/envs/dev/orders/config.yaml
   BUMP_BRANCH: release/orders-dev
+  DEV_SERVICES: infra/terraform/envs/dev/services/main.tf
+  NOTIFIER_BUMP_BRANCH: release/notifier-dev
 
   # renovate: datasource=github-releases depName=golangci/golangci-lint
   GOLANGCI_LINT_VERSION: v2.16.0
@@ -326,6 +328,56 @@ jobs:
 
             Merges automatically once the required checks pass; Argo CD then syncs `orders-dev`.
             To promote to production, run the `promote` workflow once dev is verified.
+      - name: Enable auto-merge
+        if: steps.pr.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_NUMBER: ${{ steps.pr.outputs.pull-request-number }}
+        run: gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --auto --squash
+
+  bump-notifier-dev:
+    name: bump notifier dev (pull request)
+    needs: publish-notifier
+    runs-on: ubuntu-24.04
+    environment: release # holds the release bot key, main only
+    timeout-minutes: 10
+    steps:
+      - name: Release bot token
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Point dev at the image
+        env:
+          TAG: ${{ needs.publish-notifier.outputs.tag }}
+        run: |
+          sed -i -E "s/^(  notifier_image_tag = ).*/\1\"${TAG}\"/" "$DEV_SERVICES"
+          grep -qx "  notifier_image_tag = \"${TAG}\"" "$DEV_SERVICES" || { echo "notifier_image_tag not set in $DEV_SERVICES"; exit 1; }
+          git diff
+      - name: Open or update the pull request
+        id: pr
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          sign-commits: true
+          branch: ${{ env.NOTIFIER_BUMP_BRANCH }}
+          delete-branch: true
+          add-paths: ${{ env.DEV_SERVICES }}
+          commit-message: "deploy notifier ${{ needs.publish-notifier.outputs.tag }} to dev"
+          title: "deploy notifier ${{ needs.publish-notifier.outputs.tag }} to dev"
+          body: |
+            Points the notifier Lambda of dev at the image built from ${{ needs.publish-notifier.outputs.commit }}.
+
+            - Digest: `${{ needs.publish-notifier.outputs.digest }}`
+            - Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            Merges automatically once the required checks pass. The function changes with the next `make aws-up ENV=dev`.
       - name: Enable auto-merge
         if: steps.pr.outputs.pull-request-number != ''
         env:
