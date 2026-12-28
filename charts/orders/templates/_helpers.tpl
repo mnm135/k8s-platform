@@ -60,4 +60,5 @@ capabilities: { drop: [ALL] }
 {{- if and $np.enabled .Values.externalDatabase.enabled (not $np.database.cidrs) }}{{ fail "networkPolicy.database.cidrs is required" }}{{ end }}
 {{- if and $np.enabled (eq .Values.queue.driver "sqs") (not $np.sqs.cidrs) }}{{ fail "networkPolicy.sqs.cidrs is required" }}{{ end }}
 {{- if not (has .Values.queue.driver (list "nats" "sqs")) }}{{ fail "queue.driver must be nats or sqs" }}{{ end }}
+{{- if and .Values.events.bus (ne .Values.queue.driver "sqs") }}{{ fail "events.bus needs queue.driver sqs" }}{{ end }}
 {{- end }}

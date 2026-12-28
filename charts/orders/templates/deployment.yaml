@@ -80,6 +80,10 @@ spec:
             {{- if eq $component "worker" }}
             - name: WORK_DURATION
               value: {{ $cfg.workDuration | quote }}
+            {{- with $.Values.events.bus }}
+            - name: EVENT_BUS
+              value: {{ . | quote }}
+            {{- end }}
             {{- end }}
           volumeMounts:
             - { name: database, mountPath: /etc/orders/database, readOnly: true }

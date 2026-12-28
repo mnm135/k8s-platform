@@ -158,7 +158,7 @@ func TestNoOrderIsLostInQueueOutage(t *testing.T) {
 		return rec.Code
 	}
 	before := testutil.ToFloat64(ordersProcessed)
-	sub := consume(t, worker, processOrder(db, 0))
+	sub := consume(t, worker, processOrder(db, 0, logEvent))
 	wake := outbox(t, db, api)
 	createOrder(db, wake)
 	eventually(t, "order before the outage done", func() bool {
@@ -361,7 +361,7 @@ func TestPublisherCrashBeforeCommitSendsAgain(t *testing.T) {
 	}
 
 	before := testutil.ToFloat64(ordersProcessed)
-	sub := consume(t, q, processOrder(db, 0))
+	sub := consume(t, q, processOrder(db, 0, logEvent))
 	eventually(t, "queue empty", func() bool { return queueLength(t, q) == 0 })
 	stop(t, sub)
 	if got := testutil.ToFloat64(ordersProcessed) - before; got != 1 {

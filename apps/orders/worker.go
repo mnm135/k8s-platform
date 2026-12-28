@@ -25,27 +25,38 @@ func withTimeout(h handler, d time.Duration) handler {
 }
 
 // processOrder may run more than once for the same order. The status condition keeps a
-// repeated delivery out of the metrics.
-func processOrder(db *pgxpool.Pool, work time.Duration) handler {
+// repeated delivery out of the metrics. The event is sent again every time: the previous
+// attempt may have failed after the update and before the event.
+func processOrder(db *pgxpool.Pool, work time.Duration, publish publisher) handler {
 	return func(ctx context.Context, id int64) error {
 		select { // simulated processing
 		case <-time.After(work):
 		case <-ctx.Done():
 			return ctx.Err()
 		}
+		o := completedOrder{OrderID: id}
 		var seconds float64
 		err := db.QueryRow(ctx, `UPDATE orders SET status = 'done', updated_at = now() WHERE id = $1 AND status <> 'done'
-			RETURNING extract(epoch FROM now() - created_at)::float8`, id).Scan(&seconds)
-		if errors.Is(err, pgx.ErrNoRows) {
-			slog.Info("order already processed or missing", "id", id)
-			return nil
-		}
-		if err != nil {
+			RETURNING item, updated_at, extract(epoch FROM now() - created_at)::float8`, id).
+			Scan(&o.Item, &o.CompletedAt, &seconds)
+		switch {
+		case err == nil:
+			ordersProcessed.Inc()
+			orderCompletion.Observe(seconds)
+			slog.Info("order processed", "id", id, "seconds", seconds)
+		case errors.Is(err, pgx.ErrNoRows):
+			err = db.QueryRow(ctx, `SELECT item, updated_at FROM orders WHERE id = $1`, id).Scan(&o.Item, &o.CompletedAt)
+			if errors.Is(err, pgx.ErrNoRows) {
+				slog.Warn("order is missing", "id", id)
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			slog.Info("order already processed", "id", id)
+		default:
 			return err
 		}
-		ordersProcessed.Inc()
-		orderCompletion.Observe(seconds)
-		slog.Info("order processed", "id", id, "seconds", seconds)
-		return nil
+		return publish(ctx, o)
 	}
 }

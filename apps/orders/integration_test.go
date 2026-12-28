@@ -416,7 +416,7 @@ func TestOrderGoesFromAPIToWorker(t *testing.T) {
 	}
 	eventually(t, "event in the queue", func() bool { return queueLength(t, q) == 1 })
 
-	sub := consume(t, q, processOrder(db, 0))
+	sub := consume(t, q, processOrder(db, 0, logEvent))
 	eventually(t, "order done", func() bool { return orderStatus(t, db, created.ID) == "done" })
 	eventually(t, "queue empty", func() bool { return queueLength(t, q) == 0 })
 	stop(t, sub)
@@ -452,7 +452,7 @@ func TestDuplicateMessageIsHarmless(t *testing.T) {
 
 	before := testutil.ToFloat64(ordersProcessed)
 	completed := completedOrders(t)
-	sub := consume(t, q, processOrder(db, 0))
+	sub := consume(t, q, processOrder(db, 0, logEvent))
 	eventually(t, "queue empty", func() bool { return queueLength(t, q) == 0 })
 	stop(t, sub)
 	if got := testutil.ToFloat64(ordersProcessed) - before; got != 1 {
@@ -511,7 +511,7 @@ func TestAttemptWaitingForLockIsCancelled(t *testing.T) {
 	if _, err := tx.Exec(t.Context(), `SELECT FROM orders WHERE id = 1 FOR UPDATE`); err != nil {
 		t.Fatal(err)
 	}
-	h := withTimeout(processOrder(db, 0), 500*time.Millisecond)
+	h := withTimeout(processOrder(db, 0, logEvent), 500*time.Millisecond)
 	if err := h(t.Context(), 1); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("locked order: %v, want a timeout", err)
 	}
@@ -533,7 +533,7 @@ func TestWorkerCrashAfterUpdateBeforeAck(t *testing.T) {
 	crashing := connectQueue(t, natsURL, q.stream)
 	crashed := make(chan struct{})
 	consume(t, crashing, func(ctx context.Context, id int64) error {
-		err := processOrder(db, 0)(ctx, id)
+		err := processOrder(db, 0, logEvent)(ctx, id)
 		crashing.nc.Close()
 		close(crashed)
 		return err
@@ -553,12 +553,54 @@ func TestWorkerCrashAfterUpdateBeforeAck(t *testing.T) {
 	var redelivered atomic.Int64
 	sub := consume(t, q, func(ctx context.Context, id int64) error {
 		redelivered.Add(1)
-		return processOrder(db, 0)(ctx, id)
+		return processOrder(db, 0, logEvent)(ctx, id)
 	})
 	eventually(t, "queue empty", func() bool { return queueLength(t, q) == 0 })
 	stop(t, sub)
 	if redelivered.Load() != 1 || orderStatus(t, db, 1) != "done" {
 		t.Fatalf("redelivered %d times, status %q", redelivered.Load(), orderStatus(t, db, 1))
+	}
+}
+
+func TestEventIsSentAgainAfterFailure(t *testing.T) {
+	db, q := newTestDB(t), newTestQueue(t)
+	createPublishedOrder(t, db, q)
+
+	processed := testutil.ToFloat64(ordersProcessed)
+	var attempts []completedOrder // the queue hands over one message at a time
+	sub := consume(t, q, processOrder(db, 0, func(_ context.Context, o completedOrder) error {
+		attempts = append(attempts, o)
+		if len(attempts) == 1 {
+			return errors.New("eventbridge is down")
+		}
+		return nil
+	}))
+	eventually(t, "queue empty", func() bool { return queueLength(t, q) == 0 })
+	stop(t, sub)
+
+	if len(attempts) != 2 {
+		t.Fatalf("event sent %d times, want 2", len(attempts))
+	}
+	first, second := attempts[0], attempts[1]
+	if first.OrderID != 1 || first.Item == "" || first.CompletedAt.IsZero() {
+		t.Fatalf("incomplete event: %+v", first)
+	}
+	if first.OrderID != second.OrderID || first.Item != second.Item || !first.CompletedAt.Equal(second.CompletedAt) {
+		t.Fatalf("the repeat differs: %+v, then %+v", first, second)
+	}
+	if got := testutil.ToFloat64(ordersProcessed) - processed; got != 1 {
+		t.Fatalf("orders_processed_total grew by %v, want 1", got)
+	}
+}
+
+func TestMissingOrderSendsNoEvent(t *testing.T) {
+	db := newTestDB(t)
+	h := processOrder(db, 0, func(context.Context, completedOrder) error {
+		t.Error("event sent for a missing order")
+		return nil
+	})
+	if err := h(t.Context(), 1); err != nil {
+		t.Fatal(err)
 	}
 }
 

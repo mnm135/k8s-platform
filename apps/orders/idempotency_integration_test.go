@@ -60,7 +60,7 @@ func TestRepeatedKeyReturnsTheSameOrder(t *testing.T) {
 	if n, err := publishBatch(t.Context(), db, q); n != 1 || err != nil {
 		t.Fatalf("publishBatch = %d, %v; want 1", n, err)
 	}
-	if err := processOrder(db, 0)(t.Context(), first.ID); err != nil {
+	if err := processOrder(db, 0, logEvent)(t.Context(), first.ID); err != nil {
 		t.Fatal(err)
 	}
 	if again := createdOrder(t, postOrder(db, "book", "k1"), true); again.ID != first.ID || again.Status != "done" {

@@ -7,6 +7,7 @@
 //	MODE=roles   creates the database users of the migrations and of the app, and exits
 //
 // QUEUE_DRIVER selects NATS JetStream (nats, the default) or Amazon SQS (sqs).
+// EVENT_BUS is the EventBridge bus for finished orders; without it the worker only logs them.
 //
 // The API and the worker expose /healthz (liveness), /readyz (readiness) and /metrics (Prometheus).
 package main
@@ -77,6 +78,13 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("WORK_DURATION must be shorter than %s", processTime)
 	}
 
+	var publish publisher
+	if mode == "worker" {
+		if publish, err = newPublisher(ctx, os.Getenv("EVENT_BUS")); err != nil {
+			return err
+		}
+	}
+
 	// The server starts before the dependencies are reachable: liveness must not depend on
 	// them, or an outage of the database would restart every pod. Readiness reports them.
 	var ready atomic.Bool
@@ -131,7 +139,7 @@ func run(ctx context.Context) error {
 	var sub subscription
 	if mode == "api" {
 		sub = startOutbox(ctx, db, q, wake)
-	} else if sub, err = q.Consume(ctx, withTimeout(processOrder(db, work), processTime)); err != nil {
+	} else if sub, err = q.Consume(ctx, withTimeout(processOrder(db, work, publish), processTime)); err != nil {
 		return err
 	}
 

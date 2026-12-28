@@ -8,6 +8,9 @@ queue:
   sqs:
     name: ""
 
+events:
+  bus: ""
+
 aws:
   region: ""
 
@@ -84,7 +87,7 @@ networkPolicy:
     podLabels:
       app.kubernetes.io/name: nats
     port: 4222
-  # With the sqs driver. SQS has no fixed addresses.
+  # With the sqs driver, also for EventBridge. They have no fixed addresses.
   sqs:
     cidrs: ["0.0.0.0/0"]
   # With externalDatabase.

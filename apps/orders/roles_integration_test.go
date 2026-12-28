@@ -115,7 +115,7 @@ func checkAppRole(t *testing.T, s roleSetup) {
 	if err := measureOutbox(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	if err := processOrder(db, 0)(t.Context(), id); err != nil {
+	if err := processOrder(db, 0, logEvent)(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
 	if got := orderStatus(t, db, id); got != "done" {
