@@ -1,6 +1,9 @@
 module "ecr" {
   source = "../../../modules/ecr"
 
-  repository_name            = "orders"
+  repositories = {
+    orders   = {}
+    notifier = { lambda = true }
+  }
   github_oidc_subject_prefix = var.github_oidc_subject_prefix
 }

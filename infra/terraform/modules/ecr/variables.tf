@@ -1,6 +1,8 @@
-variable "repository_name" {
-  description = "Name of the ECR repository."
-  type        = string
+variable "repositories" {
+  description = "ECR repositories by name. lambda = true: Lambda functions of this account may use the images."
+  type = map(object({
+    lambda = optional(bool, false)
+  }))
 }
 
 variable "github_oidc_subject_prefix" {

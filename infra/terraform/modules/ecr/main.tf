@@ -3,10 +3,12 @@ locals {
 }
 
 resource "aws_ecr_repository" "this" {
+  for_each = var.repositories
+
   #checkov:skip=CKV_AWS_136:The same image is public in GHCR; a customer managed KMS key costs about 1 USD a month and protects nothing here.
   #checkov:skip=CKV_AWS_163:Scan on push is set for the whole registry below; the repository setting is deprecated.
 
-  name                 = var.repository_name
+  name                 = each.key
   image_tag_mutability = "IMMUTABLE"
 
   encryption_configuration {
@@ -14,8 +16,15 @@ resource "aws_ecr_repository" "this" {
   }
 }
 
+moved {
+  from = aws_ecr_repository.this
+  to   = aws_ecr_repository.this["orders"]
+}
+
 resource "aws_ecr_lifecycle_policy" "this" {
-  repository = aws_ecr_repository.this.name
+  for_each = aws_ecr_repository.this
+
+  repository = each.value.name
 
   policy = jsonencode({
     rules = [
@@ -43,6 +52,42 @@ resource "aws_ecr_lifecycle_policy" "this" {
       },
     ]
   })
+}
+
+moved {
+  from = aws_ecr_lifecycle_policy.this
+  to   = aws_ecr_lifecycle_policy.this["orders"]
+}
+
+data "aws_caller_identity" "current" {}
+
+data "aws_partition" "current" {}
+
+data "aws_region" "current" {}
+
+data "aws_iam_policy_document" "lambda_pull" {
+  statement {
+    sid     = "LambdaECRImageRetrievalPolicy"
+    actions = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["lambda.amazonaws.com"]
+    }
+
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = ["arn:${data.aws_partition.current.partition}:lambda:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:function:*"]
+    }
+  }
+}
+
+resource "aws_ecr_repository_policy" "lambda_pull" {
+  for_each = { for name, repository in var.repositories : name => repository if repository.lambda }
+
+  repository = aws_ecr_repository.this[each.key].name
+  policy     = data.aws_iam_policy_document.lambda_pull.json
 }
 
 resource "aws_ecr_registry_scanning_configuration" "this" {
@@ -87,7 +132,7 @@ data "aws_iam_policy_document" "push_trust" {
 
 resource "aws_iam_role" "push" {
   name                 = "github-ecr-push"
-  description          = "GitHub Actions: push images to the ${var.repository_name} repository (main only)"
+  description          = "GitHub Actions: push images (main only)"
   assume_role_policy   = data.aws_iam_policy_document.push_trust.json
   max_session_duration = 3600
 }
@@ -111,7 +156,7 @@ data "aws_iam_policy_document" "push" {
       "ecr:PutImage",
       "ecr:UploadLayerPart",
     ]
-    resources = [aws_ecr_repository.this.arn]
+    resources = values(aws_ecr_repository.this)[*].arn
   }
 }
 
