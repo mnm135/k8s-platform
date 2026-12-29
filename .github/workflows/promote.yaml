@@ -5,6 +5,10 @@ on:
 
 permissions: {}
 
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: promote-orders-prod
   cancel-in-progress: false
@@ -66,9 +70,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Fails when the tag or the version is missing, so prod never points at nothing.
-          digest_of() { docker buildx imagetools inspect "$1" --format '{{json .Manifest.Digest}}' 2>/dev/null | tr -d '"'; }
-          digest=$(digest_of "${IMAGE}:${TAG}") || { echo "::error::${IMAGE}:${TAG} not found in GHCR"; exit 1; }
-          chart_digest=$(digest_of "${CHART_REPO}/orders:${CHART}") || { echo "::error::${CHART_REPO}/orders:${CHART} not found in GHCR"; exit 1; }
+          digest_of() {
+            docker buildx imagetools inspect "$1" --format '{{json .Manifest.Digest}}' \
+              | tr -d '"' | grep -xE 'sha256:[0-9a-f]{64}'
+          }
+          digest=$(digest_of "${IMAGE}:${TAG}") || { echo "::error::no valid digest for ${IMAGE}:${TAG} in GHCR"; exit 1; }
+          chart_digest=$(digest_of "${CHART_REPO}/orders:${CHART}") || { echo "::error::no valid digest for ${CHART_REPO}/orders:${CHART} in GHCR"; exit 1; }
           revision=$(docker buildx imagetools inspect "${IMAGE}:${TAG}" --format '{{json .Image}}' \
             | jq -r '(if has("config") then . else [.[]][0] end).config.Labels["org.opencontainers.image.revision"] // empty')
           run_url=""
