@@ -132,7 +132,8 @@ run "frontend_comes_from_the_private_bucket" {
 
 run "web_acl" {
   variables {
-    rate_limit = 50
+    rate_limit      = 50
+    post_rate_limit = 15
   }
 
   assert {
@@ -150,6 +151,19 @@ run "web_acl" {
       if r.name == "rate-limit-per-ip" && length(r.action[0].block) == 1
     ]) == 50
     error_message = "The web ACL must block an address above the rate limit."
+  }
+
+  assert {
+    condition = [
+      for r in aws_wafv2_web_acl.this.rule : [
+        r.statement[0].rate_based_statement[0].limit,
+        r.statement[0].rate_based_statement[0].aggregate_key_type,
+        r.statement[0].rate_based_statement[0].scope_down_statement[0].byte_match_statement[0].search_string,
+        r.statement[0].rate_based_statement[0].scope_down_statement[0].byte_match_statement[0].positional_constraint,
+        length(r.statement[0].rate_based_statement[0].scope_down_statement[0].byte_match_statement[0].field_to_match[0].method),
+      ] if r.name == "rate-limit-post-per-ip" && length(r.action[0].block) == 1
+    ] == [[15, "IP", "POST", "EXACTLY", 1]]
+    error_message = "Orders need their own, lower limit that counts only POST."
   }
 
   assert {
@@ -208,6 +222,17 @@ run "rejects_rate_limit_below_the_minimum" {
   }
 
   expect_failures = [var.rate_limit]
+}
+
+run "rejects_post_rate_limit_that_never_applies" {
+  command = plan
+
+  variables {
+    rate_limit      = 50
+    post_rate_limit = 50
+  }
+
+  expect_failures = [var.post_rate_limit]
 }
 
 run "rejects_rate_limit_above_the_maximum" {

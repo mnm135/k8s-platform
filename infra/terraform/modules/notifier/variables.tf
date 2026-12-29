@@ -39,6 +39,12 @@ variable "recipient" {
   }
 }
 
+variable "send_emails" {
+  description = "Switch for the e-mails. When false, the events of finished orders are dropped, not kept for later."
+  type        = bool
+  default     = true
+}
+
 variable "log_retention_days" {
   description = "Days to keep the log of the function."
   type        = number

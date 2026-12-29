@@ -2,6 +2,7 @@ resource "aws_cloudwatch_event_rule" "order_completed" {
   name           = "${local.name}-order-completed"
   description    = "Finished orders, for the notifier."
   event_bus_name = var.event_bus_name
+  state          = var.send_emails ? "ENABLED" : "DISABLED"
 
   event_pattern = jsonencode({
     source      = ["orders"]

@@ -54,6 +54,21 @@ variable "rate_limit" {
   }
 }
 
+variable "post_rate_limit" {
+  description = "POST requests one IP address may send in a minute before the web ACL blocks its POST requests. Every order sends an e-mail."
+  type        = number
+  default     = 20
+
+  validation {
+    condition = (
+      var.post_rate_limit >= 10 &&
+      var.post_rate_limit < var.rate_limit &&
+      floor(var.post_rate_limit) == var.post_rate_limit
+    )
+    error_message = "post_rate_limit must be a whole number from 10 (AWS WAF limit) and below rate_limit."
+  }
+}
+
 variable "alarm_topic_arn" {
   description = "SNS topic that receives the alarms."
   type        = string

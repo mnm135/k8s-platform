@@ -30,3 +30,9 @@ variable "notification_email" {
   type        = string
   sensitive   = true
 }
+
+variable "send_emails" {
+  description = "Switch for the e-mails about finished orders (TF_VAR_send_emails=false). When false, the events of finished orders are dropped, not kept for later."
+  type        = bool
+  default     = true
+}

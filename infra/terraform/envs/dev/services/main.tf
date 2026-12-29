@@ -61,5 +61,7 @@ module "notifier" {
   sender    = "orders@dev.emazik.dev"
   recipient = var.notification_email
 
+  send_emails = var.send_emails
+
   alarm_topic_arn = data.aws_sns_topic.alerts.arn
 }

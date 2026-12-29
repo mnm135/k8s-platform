@@ -77,6 +77,26 @@ run "takes_only_finished_orders_from_the_bus" {
   }
 }
 
+run "sends_emails_by_default" {
+  assert {
+    condition     = aws_cloudwatch_event_rule.order_completed.state == "ENABLED"
+    error_message = "Without the switch the events must reach the queue."
+  }
+}
+
+run "switch_stops_the_emails" {
+  command = plan
+
+  variables {
+    send_emails = false
+  }
+
+  assert {
+    condition     = aws_cloudwatch_event_rule.order_completed.state == "DISABLED"
+    error_message = "With send_emails = false no event may reach the queue."
+  }
+}
+
 run "keeps_events_that_cannot_be_delivered" {
   assert {
     condition     = aws_cloudwatch_event_target.queue.dead_letter_config[0].arn == aws_sqs_queue.dead_letter.arn
