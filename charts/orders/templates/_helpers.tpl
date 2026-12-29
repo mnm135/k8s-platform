@@ -21,16 +21,6 @@ app.kubernetes.io/component: {{ .component }}
 {{ .Release.Name }}-db
 {{- end }}
 
-{{/* JetStream stream of this release; defaults to the namespace, one stream per environment. */}}
-{{- define "orders.natsStream" -}}
-{{ .Values.nats.stream | default .Release.Namespace }}
-{{- end }}
-
-{{/* NATS account of this release; defaults to the namespace, one account per environment. */}}
-{{- define "orders.natsAccount" -}}
-{{ .Values.nats.account | default .Release.Namespace }}
-{{- end }}
-
 {{/* Mounted as a file, so that the app reads a rotated password without a restart. */}}
 {{- define "orders.dbVolume" -}}
 - name: database
@@ -61,8 +51,8 @@ capabilities: { drop: [ALL] }
 {{- define "orders.validate" -}}
 {{- /* A policy rule with an empty list of addresses would allow every address. */}}
 {{- $np := .Values.networkPolicy }}
-{{- if and $np.enabled .Values.externalDatabase.enabled (not $np.database.cidrs) }}{{ fail "networkPolicy.database.cidrs is required" }}{{ end }}
-{{- if and $np.enabled (eq .Values.queue.driver "sqs") (not $np.sqs.cidrs) }}{{ fail "networkPolicy.sqs.cidrs is required" }}{{ end }}
+{{- if and .Values.externalDatabase.enabled (not $np.database.cidrs) }}{{ fail "networkPolicy.database.cidrs is required" }}{{ end }}
+{{- if and (eq .Values.queue.driver "sqs") (not $np.sqs.cidrs) }}{{ fail "networkPolicy.sqs.cidrs is required" }}{{ end }}
 {{- if not (has .Values.queue.driver (list "nats" "sqs")) }}{{ fail "queue.driver must be nats or sqs" }}{{ end }}
 {{- if and .Values.events.bus (ne .Values.queue.driver "sqs") }}{{ fail "events.bus needs queue.driver sqs" }}{{ end }}
 {{- end }}

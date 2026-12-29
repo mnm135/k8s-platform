@@ -31,8 +31,8 @@ spec:
     - type: nats-jetstream
       metadata:
         natsServerMonitoringEndpoint: {{ .natsMonitoringEndpoint | quote }}
-        account: {{ include "orders.natsAccount" $ | quote }}
-        stream: {{ include "orders.natsStream" $ }}
+        account: {{ $.Release.Namespace | quote }}
+        stream: {{ $.Release.Namespace }}
         consumer: worker
         lagThreshold: {{ .lagThreshold | quote }}
     {{- end }}

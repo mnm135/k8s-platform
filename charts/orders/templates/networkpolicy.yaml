@@ -3,9 +3,7 @@ Exceptions to the namespace default deny (policies/network/baseline) for this re
 Selectors without a namespaceSelector match pods in this namespace only, so one
 environment never reaches another.
 */}}
-{{- if .Values.networkPolicy.enabled }}
 {{- $np := .Values.networkPolicy }}
-{{- $db := include "orders.dbName" . }}
 ---
 # API: requests from the shared Gateway (Envoy proxy pods or an external load balancer).
 apiVersion: networking.k8s.io/v1
@@ -75,10 +73,10 @@ spec:
         {{- else }}
         - podSelector:
             matchLabels:
-              cnpg.io/cluster: {{ $db }}
+              cnpg.io/cluster: {{ include "orders.dbName" . }}
         {{- end }}
       ports:
-        - { protocol: TCP, port: {{ ternary .Values.externalDatabase.port 5432 .Values.externalDatabase.enabled }} }
+        - { protocol: TCP, port: 5432 }
 ---
 # API and worker: the queue.
 apiVersion: networking.k8s.io/v1
@@ -122,57 +120,3 @@ spec:
       ports:
         - { protocol: TCP, port: {{ $np.nats.port }} }
     {{- end }}
-{{- if not .Values.externalDatabase.enabled }}
----
-# PostgreSQL instances (and CloudNativePG job pods) of this release.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: {{ $db }}
-  labels:
-    {{- include "orders.labels" . | nindent 4 }}
-  annotations:
-    argocd.argoproj.io/sync-wave: "-2"
-spec:
-  podSelector:
-    matchLabels:
-      cnpg.io/cluster: {{ $db }}
-  policyTypes:
-    - Ingress
-    - Egress
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/name: orders
-              app.kubernetes.io/instance: {{ .Release.Name }}
-      ports:
-        - { protocol: TCP, port: 5432 }
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: {{ $np.cnpgOperator.namespace }}
-          podSelector:
-            matchLabels:
-              {{- toYaml $np.cnpgOperator.podLabels | nindent 14 }}
-      ports:
-        - { protocol: TCP, port: 8000 }
-        - { protocol: TCP, port: 5432 }
-    - from:
-        - podSelector:
-            matchLabels:
-              cnpg.io/cluster: {{ $db }}
-  egress:
-    - to:
-        - podSelector:
-            matchLabels:
-              cnpg.io/cluster: {{ $db }}
-    - to:
-        {{- range $np.apiServer.cidrs }}
-        - ipBlock:
-            cidr: {{ . }}
-        {{- end }}
-      ports:
-        - { protocol: TCP, port: {{ $np.apiServer.port }} }
-{{- end }}
-{{- end }}

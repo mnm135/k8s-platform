@@ -1,4 +1,3 @@
-{{- if .Values.route.enabled }}
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -21,4 +20,3 @@ spec:
       backendRefs:
         - name: {{ .Release.Name }}-api
           port: 8080
-{{- end }}

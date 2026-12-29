@@ -16,13 +16,8 @@ aws:
 
 nats:
   url: nats://nats.nats.svc:4222
-  # Empty: the namespace, so environments sharing one NATS server keep separate queues.
-  stream: ""
-  account: ""
   auth:
-    enabled: true
     remoteNamespace: nats
-    remoteSecret: ""
     refreshInterval: 1h
 
 api:
@@ -61,17 +56,12 @@ migrations:
     requests: { cpu: 20m, memory: 32Mi }
     limits: { memory: 128Mi }
 
-rollingUpdate:
-  minReadySeconds: 5
-  progressDeadlineSeconds: 180
-
 monitoring:
   enabled: true
   dashboard: true
 
 # Exceptions to the namespace default deny (policies/network/baseline).
 networkPolicy:
-  enabled: true
   gateway:
     # Set for a load balancer outside the cluster, instead of the pods below.
     cidrs: []
@@ -107,8 +97,6 @@ networkPolicy:
 externalDatabase:
   enabled: false
   host: ""
-  port: 5432
-  name: orders
   refreshInterval: 1m
   secrets:
     master: ""
@@ -127,7 +115,6 @@ postgres:
     limits: { memory: 512Mi }
 
 route:
-  enabled: true
   # Whether the API also serves the page at /.
   frontend: true
   hostname: orders.platform.localhost

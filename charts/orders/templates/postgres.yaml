@@ -1,11 +1,13 @@
 {{- if not .Values.externalDatabase.enabled }}
+{{- $np := .Values.networkPolicy }}
+{{- $db := include "orders.dbName" . }}
 {{- /*
 PostgreSQL cluster managed by the CloudNativePG operator.
 */}}
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
-  name: {{ include "orders.dbName" . }}
+  name: {{ $db }}
   labels:
     {{- include "orders.labels" . | nindent 4 }}
   annotations:
@@ -22,4 +24,55 @@ spec:
     initdb:
       database: orders
       owner: orders
+---
+# PostgreSQL instances (and CloudNativePG job pods) of this release.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $db }}
+  labels:
+    {{- include "orders.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: {{ $db }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: orders
+              app.kubernetes.io/instance: {{ .Release.Name }}
+      ports:
+        - { protocol: TCP, port: 5432 }
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $np.cnpgOperator.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml $np.cnpgOperator.podLabels | nindent 14 }}
+      ports:
+        - { protocol: TCP, port: 8000 }
+        - { protocol: TCP, port: 5432 }
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: {{ $db }}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: {{ $db }}
+    - to:
+        {{- range $np.apiServer.cidrs }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+      ports:
+        - { protocol: TCP, port: {{ $np.apiServer.port }} }
 {{- end }}

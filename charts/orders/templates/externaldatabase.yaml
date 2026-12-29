@@ -50,7 +50,7 @@ spec:
     template:
       data:
         uri: 'postgres://{{ `{{ .username | urlquery }}:{{ .password | urlquery | replace "+" "%20" }}` }}@
-          {{- required "externalDatabase.host is required" $db.host }}:{{ $db.port }}/{{ $db.name }}?sslmode=verify-full&sslrootcert=/etc/orders/database/ca.pem'
+          {{- required "externalDatabase.host is required" $db.host }}:5432/orders?sslmode=verify-full&sslrootcert=/etc/orders/database/ca.pem'
   dataFrom:
     - extract:
         key: {{ required (printf "externalDatabase.secrets.%s is required" $user) (index $db.secrets $user) | quote }}
