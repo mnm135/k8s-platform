@@ -3,7 +3,7 @@ locals {
   namespace = "orders-dev"
   sender    = "orders@dev.emazik.dev"
 
-  notifier_image_tag = "sha-d48fbea"
+  notifier_image_tag = trimspace(file("${path.module}/notifier.tag"))
 }
 
 data "aws_vpc" "this" {

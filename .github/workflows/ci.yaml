@@ -20,7 +20,7 @@ env:
   CHART_REPO: oci://ghcr.io/${{ github.repository }}/charts
   DEV_CONFIG: gitops/envs/dev/orders/config.yaml
   BUMP_BRANCH: release/orders-dev
-  DEV_SERVICES: infra/terraform/envs/dev/services/main.tf
+  DEV_NOTIFIER_TAG: infra/terraform/envs/dev/services/notifier.tag
   NOTIFIER_BUMP_BRANCH: release/notifier-dev
 
   # renovate: datasource=github-releases depName=golangci/golangci-lint
@@ -351,8 +351,7 @@ jobs:
         env:
           TAG: ${{ needs.publish-notifier.outputs.tag }}
         run: |
-          sed -i -E "s/^(  notifier_image_tag = ).*/\1\"${TAG}\"/" "$DEV_SERVICES"
-          grep -qx "  notifier_image_tag = \"${TAG}\"" "$DEV_SERVICES" || { echo "notifier_image_tag not set in $DEV_SERVICES"; exit 1; }
+          printf '%s\n' "$TAG" > "$DEV_NOTIFIER_TAG"
           git diff
       - name: Open or update the pull request
         id: pr
@@ -362,7 +361,7 @@ jobs:
           sign-commits: true
           branch: ${{ env.NOTIFIER_BUMP_BRANCH }}
           delete-branch: true
-          add-paths: ${{ env.DEV_SERVICES }}
+          add-paths: ${{ env.DEV_NOTIFIER_TAG }}
           commit-message: "deploy notifier ${{ needs.publish-notifier.outputs.tag }} to dev"
           title: "deploy notifier ${{ needs.publish-notifier.outputs.tag }} to dev"
           body: |
