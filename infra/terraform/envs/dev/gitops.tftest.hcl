@@ -53,9 +53,9 @@ variables {
   node_class = yamldecode(file("../../../../gitops/platform/karpenter/eks-dev/ec2nodeclass.yaml")).spec
   karpenter  = yamldecode(file("../../../../gitops/apps/eks-dev/karpenter.yaml")).spec.sources[0]
   controller = yamldecode(file("../../../../gitops/apps/eks-dev/aws-load-balancer-controller.yaml")).spec.sources[0]
-  alb        = yamldecode(split("\n---\n", file("../../../../gitops/platform/alb-gateway/eks-dev/gatewayclass.yaml"))[1]).spec
+  alb        = yamldecode(file("../../../../gitops/platform/alb-gateway/eks-dev/loadbalancerconfiguration.yaml")).spec
   orders_app = yamldecode(file("../../../../gitops/apps/eks-dev/orders.yaml")).spec.template.spec
-  listener   = yamldecode(split("\n---\n", file("../../../../gitops/platform/alb-gateway/eks-dev/gateway.yaml"))[1]).spec.listeners[0]
+  listener   = yamldecode(file("../../../../gitops/platform/alb-gateway/eks-dev/gateway.yaml")).spec.listeners[0]
 }
 
 run "base" {
@@ -143,7 +143,7 @@ run "eks" {
 
   assert {
     condition     = var.alb.securityGroups[0] == "${local.name}-alb"
-    error_message = "gitops/platform/alb-gateway/eks-dev/gatewayclass.yaml must use the security group of the ALB."
+    error_message = "gitops/platform/alb-gateway/eks-dev/loadbalancerconfiguration.yaml must use the security group of the ALB."
   }
 }
 
@@ -209,11 +209,11 @@ run "edge" {
 
   assert {
     condition     = var.alb.loadBalancerName == data.aws_lb.gateway.name
-    error_message = "gitops/platform/alb-gateway/eks-dev/gatewayclass.yaml must create the load balancer that CloudFront looks up."
+    error_message = "gitops/platform/alb-gateway/eks-dev/loadbalancerconfiguration.yaml must create the load balancer that CloudFront looks up."
   }
 
   assert {
     condition     = var.alb.securityGroups[0] == data.aws_security_group.load_balancer.name
-    error_message = "gitops/platform/alb-gateway/eks-dev/gatewayclass.yaml must use the security group that CloudFront looks up."
+    error_message = "gitops/platform/alb-gateway/eks-dev/loadbalancerconfiguration.yaml must use the security group that CloudFront looks up."
   }
 }

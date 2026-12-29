@@ -1,0 +1,20 @@
+apiVersion: gateway.k8s.aws/v1
+kind: LoadBalancerConfiguration
+metadata:
+  name: internal-alb
+  namespace: gateway
+spec:
+  mergingMode: prefer-gateway-class
+  scheme: internal
+  loadBalancerName: k8s-platform-dev
+  securityGroups:
+    - k8s-platform-dev-alb
+  manageBackendSecurityGroupRules: true
+  loadBalancerAttributes:
+    - key: routing.http.drop_invalid_header_fields.enabled
+      value: "true"
+  listenerConfigurations:
+    - protocolPort: HTTPS:443
+      sslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+  defaultTargetGroupConfiguration:
+    name: pods

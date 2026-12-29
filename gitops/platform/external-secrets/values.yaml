@@ -1,6 +1,6 @@
-tolerations:
+tolerations: &system-tolerations
   - { key: CriticalAddonsOnly, operator: Exists }
-affinity:
+affinity: &system-affinity
   nodeAffinity:
     requiredDuringSchedulingIgnoredDuringExecution:
       nodeSelectorTerms:
@@ -12,27 +12,15 @@ resources:
   limits: { memory: 256Mi }
 
 webhook:
-  tolerations:
-    - { key: CriticalAddonsOnly, operator: Exists }
-  affinity:
-    nodeAffinity:
-      requiredDuringSchedulingIgnoredDuringExecution:
-        nodeSelectorTerms:
-          - matchExpressions:
-              - { key: karpenter.sh/nodepool, operator: DoesNotExist }
+  tolerations: *system-tolerations
+  affinity: *system-affinity
   resources:
     requests: { cpu: 10m, memory: 32Mi }
     limits: { memory: 128Mi }
 
 certController:
-  tolerations:
-    - { key: CriticalAddonsOnly, operator: Exists }
-  affinity:
-    nodeAffinity:
-      requiredDuringSchedulingIgnoredDuringExecution:
-        nodeSelectorTerms:
-          - matchExpressions:
-              - { key: karpenter.sh/nodepool, operator: DoesNotExist }
+  tolerations: *system-tolerations
+  affinity: *system-affinity
   resources:
     requests: { cpu: 10m, memory: 32Mi }
     limits: { memory: 256Mi }
