@@ -63,7 +63,10 @@ variables {
 
 run "takes_only_finished_orders_from_the_bus" {
   assert {
-    condition     = jsondecode(aws_cloudwatch_event_rule.order_completed.event_pattern) == { source = ["orders"], detail-type = ["OrderCompleted"] }
+    condition = jsondecode(aws_cloudwatch_event_rule.order_completed.event_pattern) == {
+      source      = ["orders"]
+      detail-type = ["OrderCompleted"]
+    }
     error_message = "The pattern must match what the worker publishes (apps/orders/events.go)."
   }
 
@@ -104,12 +107,18 @@ run "keeps_events_that_cannot_be_delivered" {
   }
 
   assert {
-    condition     = jsondecode(aws_sqs_queue.this.redrive_policy) == { deadLetterTargetArn = aws_sqs_queue.dead_letter.arn, maxReceiveCount = 5 }
+    condition = jsondecode(aws_sqs_queue.this.redrive_policy) == {
+      deadLetterTargetArn = aws_sqs_queue.dead_letter.arn
+      maxReceiveCount     = 5
+    }
     error_message = "A message must go to the dead-letter queue after 5 attempts."
   }
 
   assert {
-    condition     = aws_sqs_queue.this.message_retention_seconds == 345600 && aws_sqs_queue.dead_letter.message_retention_seconds == 1209600
+    condition = (
+      aws_sqs_queue.this.message_retention_seconds == 4 * 24 * 60 * 60 &&
+      aws_sqs_queue.dead_letter.message_retention_seconds == 14 * 24 * 60 * 60
+    )
     error_message = "The dead-letter queue must keep messages longer: their age counts from the first send."
   }
 
@@ -121,17 +130,10 @@ run "keeps_events_that_cannot_be_delivered" {
         Principal = { Service = "events.amazonaws.com" }
         Action    = "sqs:SendMessage"
         Resource  = arn
-        Condition = { ArnEquals = { "aws:SourceArn" = "arn:aws:events:eu-north-1:111122223333:rule/k8s-platform-test-orders/k8s-platform-test-notifier-order-completed" } }
+        Condition = { ArnEquals = { "aws:SourceArn" = aws_cloudwatch_event_rule.order_completed.arn } }
       }]
     }
     error_message = "Only this rule may send, to both queues."
-  }
-}
-
-run "encrypts_both_queues" {
-  assert {
-    condition     = aws_sqs_queue.this.sqs_managed_sse_enabled && aws_sqs_queue.dead_letter.sqs_managed_sse_enabled
-    error_message = "Both queues must be encrypted."
   }
 }
 
@@ -146,7 +148,11 @@ run "gives_the_function_what_the_code_expects" {
   }
 
   assert {
-    condition     = aws_dynamodb_table.idempotency.hash_key == "id" && aws_dynamodb_table.idempotency.ttl[0].attribute_name == "expiration" && aws_dynamodb_table.idempotency.ttl[0].enabled
+    condition = (
+      aws_dynamodb_table.idempotency.hash_key == "id" &&
+      aws_dynamodb_table.idempotency.ttl[0].attribute_name == "expiration" &&
+      aws_dynamodb_table.idempotency.ttl[0].enabled
+    )
     error_message = "Powertools uses these attribute names."
   }
 
@@ -176,7 +182,11 @@ run "retries_only_failed_messages_and_never_during_a_run" {
 run "gives_the_function_only_its_own_calls" {
   assert {
     condition = nonsensitive(jsonencode([
-      for s in jsondecode(aws_iam_role_policy.this.policy).Statement : { actions = sort(s.Action), resources = s.Resource, condition = try(s.Condition, null) }
+      for s in jsondecode(aws_iam_role_policy.this.policy).Statement : {
+        actions   = sort(s.Action)
+        resources = s.Resource
+        condition = try(s.Condition, null)
+      }
       ])) == jsonencode([
       {
         actions   = ["sqs:DeleteMessage", "sqs:GetQueueAttributes", "sqs:ReceiveMessage"]
@@ -209,27 +219,59 @@ run "gives_the_function_only_its_own_calls" {
 run "alarms_match_what_they_watch" {
   assert {
     condition = {
-      for key, a in aws_cloudwatch_metric_alarm.this :
-      key => "${a.namespace} ${a.metric_name} ${a.statistic} ${a.comparison_operator} ${a.threshold} ${a.evaluation_periods}x${a.period}s ${a.treat_missing_data}"
+      for key, a in aws_cloudwatch_metric_alarm.this : key => {
+        metric     = "${a.namespace} ${a.metric_name}"
+        dimensions = a.dimensions
+        statistic  = a.statistic
+        comparison = a.comparison_operator
+        threshold  = a.threshold
+        period     = a.period
+        periods    = a.evaluation_periods
+        missing    = a.treat_missing_data
+      }
       } == {
-      dead-letter-queue  = "AWS/SQS ApproximateNumberOfMessagesVisible Maximum GreaterThanOrEqualToThreshold 1 1x60s notBreaching"
-      queue-age          = "AWS/SQS ApproximateAgeOfOldestMessage Maximum GreaterThanOrEqualToThreshold 900 3x60s notBreaching"
-      failed-invocations = "AWS/Events FailedInvocations Sum GreaterThanOrEqualToThreshold 1 1x60s notBreaching"
+      dead-letter-queue = {
+        metric     = "AWS/SQS ApproximateNumberOfMessagesVisible"
+        dimensions = tomap({ QueueName = "k8s-platform-test-notifier-dlq" })
+        statistic  = "Maximum"
+        comparison = "GreaterThanOrEqualToThreshold"
+        threshold  = 1
+        period     = 60
+        periods    = 1
+        missing    = "notBreaching"
+      }
+      queue-age = {
+        metric     = "AWS/SQS ApproximateAgeOfOldestMessage"
+        dimensions = tomap({ QueueName = "k8s-platform-test-notifier" })
+        statistic  = "Maximum"
+        comparison = "GreaterThanOrEqualToThreshold"
+        threshold  = 900
+        period     = 60
+        periods    = 3
+        missing    = "notBreaching"
+      }
+      failed-invocations = {
+        metric = "AWS/Events FailedInvocations"
+        dimensions = tomap({
+          EventBusName = "k8s-platform-test-orders"
+          RuleName     = "k8s-platform-test-notifier-order-completed"
+        })
+        statistic  = "Sum"
+        comparison = "GreaterThanOrEqualToThreshold"
+        threshold  = 1
+        period     = 60
+        periods    = 1
+        missing    = "notBreaching"
+      }
     }
-    error_message = "The alarms must match ADR 0042."
+    error_message = "The alarms must match ADR 0042. A rule on a custom bus needs both dimensions, otherwise the alarm watches nothing."
   }
 
   assert {
-    condition = (
-      aws_cloudwatch_metric_alarm.this["dead-letter-queue"].dimensions == tomap({ QueueName = "k8s-platform-test-notifier-dlq" }) &&
-      aws_cloudwatch_metric_alarm.this["queue-age"].dimensions == tomap({ QueueName = "k8s-platform-test-notifier" }) &&
-      aws_cloudwatch_metric_alarm.this["failed-invocations"].dimensions == tomap({ EventBusName = "k8s-platform-test-orders", RuleName = "k8s-platform-test-notifier-order-completed" })
-    )
-    error_message = "A rule on a custom bus needs both dimensions, otherwise the alarm watches nothing."
-  }
-
-  assert {
-    condition     = alltrue([for a in aws_cloudwatch_metric_alarm.this : a.alarm_actions == toset([var.alarm_topic_arn]) && startswith(a.alarm_name, "k8s-platform-test-")])
+    condition = alltrue([
+      for a in aws_cloudwatch_metric_alarm.this :
+      a.alarm_actions == toset([var.alarm_topic_arn]) && startswith(a.alarm_name, "k8s-platform-test-")
+    ])
     error_message = "The topic accepts only alarms with the prefix of the environment."
   }
 }

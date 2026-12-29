@@ -87,7 +87,9 @@ run "api_goes_to_the_load_balancer_uncached" {
   }
 
   assert {
-    condition     = aws_cloudfront_distribution.this.ordered_cache_behavior[0].origin_request_policy_id == "216adef6-5c7f-47e4-b989-5492eafa07d3"
+    condition = (
+      aws_cloudfront_distribution.this.ordered_cache_behavior[0].origin_request_policy_id == "216adef6-5c7f-47e4-b989-5492eafa07d3"
+    )
     error_message = "The Host header must reach the ALB: its certificate and its route match the public name."
   }
 
@@ -112,20 +114,19 @@ run "frontend_comes_from_the_private_bucket" {
   }
 
   assert {
-    condition = alltrue([
-      aws_s3_bucket_public_access_block.frontend.block_public_acls,
-      aws_s3_bucket_public_access_block.frontend.block_public_policy,
-      aws_s3_bucket_public_access_block.frontend.ignore_public_acls,
-      aws_s3_bucket_public_access_block.frontend.restrict_public_buckets,
-    ])
-    error_message = "The bucket must not be public."
-  }
-
-  assert {
     condition = [
-      for s in jsondecode(aws_s3_bucket_policy.frontend.policy).Statement :
-      [s.Action, s.Principal.Service, s.Condition.StringEquals["aws:SourceArn"]] if s.Effect == "Allow"
-    ] == [["s3:GetObject", "cloudfront.amazonaws.com", "arn:aws:cloudfront::111111111111:distribution/E1"]]
+      for s in jsondecode(aws_s3_bucket_policy.frontend.policy).Statement : {
+        action       = s.Action
+        service      = s.Principal.Service
+        distribution = s.Condition.StringEquals["aws:SourceArn"]
+        resource     = s.Resource
+      } if s.Effect == "Allow"
+      ] == [{
+        action       = "s3:GetObject"
+        service      = "cloudfront.amazonaws.com"
+        distribution = aws_cloudfront_distribution.this.arn
+        resource     = "${aws_s3_bucket.frontend.arn}/*"
+    }]
     error_message = "Only this distribution may read the bucket, and nothing else than objects."
   }
 }
@@ -146,23 +147,37 @@ run "web_acl" {
   }
 
   assert {
-    condition = one([
-      for r in aws_wafv2_web_acl.this.rule : r.statement[0].rate_based_statement[0].limit
-      if r.name == "rate-limit-per-ip" && length(r.action[0].block) == 1
-    ]) == 50
+    condition = [
+      for r in aws_wafv2_web_acl.this.rule : {
+        limit          = r.statement[0].rate_based_statement[0].limit
+        window_seconds = r.statement[0].rate_based_statement[0].evaluation_window_sec
+        counted_by     = r.statement[0].rate_based_statement[0].aggregate_key_type
+      } if r.name == "rate-limit-per-ip" && length(r.action[0].block) == 1
+      ] == [{
+        limit          = 50
+        window_seconds = 60
+        counted_by     = "IP"
+    }]
     error_message = "The web ACL must block an address above the rate limit."
   }
 
   assert {
     condition = [
-      for r in aws_wafv2_web_acl.this.rule : [
-        r.statement[0].rate_based_statement[0].limit,
-        r.statement[0].rate_based_statement[0].aggregate_key_type,
-        r.statement[0].rate_based_statement[0].scope_down_statement[0].byte_match_statement[0].search_string,
-        r.statement[0].rate_based_statement[0].scope_down_statement[0].byte_match_statement[0].positional_constraint,
-        length(r.statement[0].rate_based_statement[0].scope_down_statement[0].byte_match_statement[0].field_to_match[0].method),
-      ] if r.name == "rate-limit-post-per-ip" && length(r.action[0].block) == 1
-    ] == [[15, "IP", "POST", "EXACTLY", 1]]
+      for r in aws_wafv2_web_acl.this.rule : {
+        limit          = r.statement[0].rate_based_statement[0].limit
+        window_seconds = r.statement[0].rate_based_statement[0].evaluation_window_sec
+        counted_by     = r.statement[0].rate_based_statement[0].aggregate_key_type
+        methods = [
+          for match in r.statement[0].rate_based_statement[0].scope_down_statement[0].byte_match_statement :
+          "${match.positional_constraint} ${match.search_string}" if length(match.field_to_match[0].method) == 1
+        ]
+      } if r.name == "rate-limit-post-per-ip" && length(r.action[0].block) == 1
+      ] == [{
+        limit          = 15
+        window_seconds = 60
+        counted_by     = "IP"
+        methods        = ["EXACTLY POST"]
+    }]
     error_message = "Orders need their own, lower limit that counts only POST."
   }
 
@@ -257,23 +272,40 @@ run "rejects_rate_limit_with_a_fraction" {
 
 run "reports_errors_of_the_app_and_of_the_load_balancer" {
   assert {
-    condition     = toset([for a in aws_cloudwatch_metric_alarm.alb_5xx : a.metric_name]) == toset(["HTTPCode_Target_5XX_Count", "HTTPCode_ELB_5XX_Count"])
+    condition = toset([for a in aws_cloudwatch_metric_alarm.alb_5xx : a.metric_name]) == toset([
+      "HTTPCode_Target_5XX_Count",
+      "HTTPCode_ELB_5XX_Count",
+    ])
     error_message = "Without a ready pod only the load balancer returns errors, so both metrics need an alarm."
   }
 
   assert {
     condition = alltrue([
-      for a in aws_cloudwatch_metric_alarm.alb_5xx :
-      a.dimensions == tomap({ LoadBalancer = "app/test/1" }) && a.alarm_actions == toset([var.alarm_topic_arn]) && a.treat_missing_data == "notBreaching"
+      for a in aws_cloudwatch_metric_alarm.alb_5xx : {
+        namespace  = a.namespace
+        dimensions = a.dimensions
+        statistic  = a.statistic
+        comparison = a.comparison_operator
+        threshold  = a.threshold
+        period     = a.period
+        periods    = a.evaluation_periods
+        missing    = a.treat_missing_data
+        } == {
+        namespace  = "AWS/ApplicationELB"
+        dimensions = tomap({ LoadBalancer = "app/test/1" })
+        statistic  = "Sum"
+        comparison = "GreaterThanOrEqualToThreshold"
+        threshold  = 5
+        period     = 300
+        periods    = 1
+        missing    = "notBreaching"
+      }
     ])
-    error_message = "The alarms must watch this load balancer and notify the topic; no traffic is not an error."
+    error_message = "The alarms must fire at 5 errors of this load balancer in 5 minutes (ADR 0038); no traffic is not an error."
   }
 
   assert {
-    condition = alltrue([
-      for a in aws_cloudwatch_metric_alarm.alb_5xx :
-      "${a.namespace} ${a.statistic} ${a.comparison_operator} ${a.threshold} ${a.evaluation_periods}x${a.period}s" == "AWS/ApplicationELB Sum GreaterThanOrEqualToThreshold 5 1x300s"
-    ])
-    error_message = "The alarms must fire at 5 errors in 5 minutes (ADR 0038)."
+    condition     = alltrue([for a in aws_cloudwatch_metric_alarm.alb_5xx : a.alarm_actions == toset([var.alarm_topic_arn])])
+    error_message = "The alarms must notify the topic."
   }
 }

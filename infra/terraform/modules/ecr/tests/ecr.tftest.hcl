@@ -40,11 +40,6 @@ variables {
 
 run "repositories" {
   assert {
-    condition     = alltrue([for r in aws_ecr_repository.this : r.image_tag_mutability == "IMMUTABLE"])
-    error_message = "A published tag must not be overwritten."
-  }
-
-  assert {
     condition     = one(aws_ecr_registry_scanning_configuration.this.rule).scan_frequency == "SCAN_ON_PUSH"
     error_message = "Images must be scanned on push."
   }

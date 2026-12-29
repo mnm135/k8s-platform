@@ -85,19 +85,30 @@ run "tags_what_terraform_does_not_create" {
   command = plan
 
   assert {
-    condition     = local.node_tags["Name"] == "k8s-platform-test-system" && local.node_tags["project"] == "test" && local.node_tags["env"] == "test"
+    condition = (
+      local.node_tags["Name"] == "k8s-platform-test-system" &&
+      local.node_tags["project"] == "test" &&
+      local.node_tags["env"] == "test"
+    )
     error_message = "Nodes need a name with the cluster in it and the cost allocation tags."
   }
 
   assert {
-    condition     = jsondecode(local.addons["aws-ebs-csi-driver"].configuration_values).controller.extraVolumeTags == { project = "test", env = "test" }
+    condition = jsondecode(local.addons["aws-ebs-csi-driver"].configuration_values).controller.extraVolumeTags == {
+      project = "test"
+      env     = "test"
+    }
     error_message = "Volumes of claims need the cost allocation tags, without managed-by and stack."
   }
 }
 
 run "derives_the_karpenter_names_from_the_cluster_name" {
   assert {
-    condition     = module.karpenter.iam_role_name == "k8s-platform-test-karpenter" && module.karpenter.instance_profile_name == "k8s-platform-test-karpenter-node" && module.karpenter.queue_name == "k8s-platform-test-karpenter"
+    condition = (
+      module.karpenter.iam_role_name == "k8s-platform-test-karpenter" &&
+      module.karpenter.instance_profile_name == "k8s-platform-test-karpenter-node" &&
+      module.karpenter.queue_name == "k8s-platform-test-karpenter"
+    )
     error_message = "gitops refers to the queue and the instance profile by these names."
   }
 
@@ -125,7 +136,10 @@ run "keeps_the_load_balancer_internal" {
   }
 
   assert {
-    condition     = aws_eks_pod_identity_association.load_balancer_controller.namespace == "kube-system" && aws_eks_pod_identity_association.load_balancer_controller.service_account == "aws-load-balancer-controller"
+    condition = (
+      aws_eks_pod_identity_association.load_balancer_controller.namespace == "kube-system" &&
+      aws_eks_pod_identity_association.load_balancer_controller.service_account == "aws-load-balancer-controller"
+    )
     error_message = "The Pod Identity association must match the ServiceAccount of the chart."
   }
 

@@ -60,7 +60,9 @@ run "keeps_the_load_balancer_apart_from_the_pods" {
   assert {
     condition = alltrue([
       for subnet in aws_subnet.load_balancer :
-      subnet.tags["kubernetes.io/role/internal-elb"] == "1" && subnet.tags["tier"] != "private" && !contains(keys(subnet.tags), "karpenter.sh/discovery")
+      subnet.tags["kubernetes.io/role/internal-elb"] == "1" &&
+      subnet.tags["tier"] != "private" &&
+      !contains(keys(subnet.tags), "karpenter.sh/discovery")
     ])
     error_message = "The controller has to find these subnets; Karpenter and the EKS stack (tier = private) must not."
   }

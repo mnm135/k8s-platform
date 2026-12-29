@@ -32,7 +32,11 @@ run "sends_alarms_to_the_address" {
   }
 
   assert {
-    condition     = aws_sns_topic_subscription.email.protocol == "email" && aws_sns_topic_subscription.email.endpoint == "alerts@example.com" && aws_sns_topic_subscription.email.topic_arn == aws_sns_topic.this.arn
+    condition = (
+      aws_sns_topic_subscription.email.protocol == "email" &&
+      aws_sns_topic_subscription.email.endpoint == "alerts@example.com" &&
+      aws_sns_topic_subscription.email.topic_arn == aws_sns_topic.this.arn
+    )
     error_message = "The address must be subscribed to the topic."
   }
 }

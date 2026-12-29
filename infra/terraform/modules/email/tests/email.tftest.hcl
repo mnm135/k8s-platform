@@ -15,7 +15,10 @@ variables {
 
 run "signs_mail_of_the_domain" {
   assert {
-    condition = { for r in aws_route53_record.dkim : r.name => one(r.records) if r.type == "CNAME" && r.zone_id == "Z0000000000000000000" } == {
+    condition = {
+      for r in aws_route53_record.dkim : r.name => one(r.records)
+      if r.type == "CNAME" && r.zone_id == var.zone_id
+      } == {
       "aaa._domainkey.dev.example.com" = "aaa.dkim.amazonses.com"
       "bbb._domainkey.dev.example.com" = "bbb.dkim.amazonses.com"
       "ccc._domainkey.dev.example.com" = "ccc.dkim.amazonses.com"
