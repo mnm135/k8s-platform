@@ -52,10 +52,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Image tag from the last change to the app
+      - name: Image tag from the last change to the app, without its tests
         id: version
         run: |
-          commit=$(git log -1 --format=%H -- "$CONTEXT")
+          commit=$(git log -1 --format=%H -- "$CONTEXT" \
+            ":(exclude)${CONTEXT}/*_test.go" \
+            ":(exclude)${CONTEXT}/test_*.py" \
+            ":(exclude)${CONTEXT}/requirements-dev.txt")
           echo "commit=${commit}" >> "$GITHUB_OUTPUT"
           echo "tag=sha-${commit:0:7}" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
