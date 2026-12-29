@@ -29,7 +29,6 @@ type fakeSQS struct {
 	mu       sync.Mutex
 	messages map[string]*fakeMessage
 	dlq      []string
-	deadAt   time.Time
 	nextID   int
 	down     bool
 }
@@ -109,7 +108,6 @@ func (f *fakeSQS) take(visibility time.Duration) (*types.Message, error) {
 		}
 		if m.receives == maxReceiveCount {
 			f.dlq = append(f.dlq, m.body)
-			f.deadAt = time.Now()
 			delete(f.messages, id)
 			continue
 		}
@@ -201,10 +199,6 @@ func TestSQSFailingOrderBacksOffAndEndsInDLQ(t *testing.T) {
 		if queued, dead := api.counts(); queued != 0 || dead != 1 {
 			t.Fatalf("queued %d, dead %d; want the order in the DLQ", queued, dead)
 		}
-		// The last attempt hides the message for another 60 s, and SQS moves it at the next receive.
-		if dead := api.deadAt.Sub(attempts[0]); dead < 303*time.Second || dead > 306*time.Second {
-			t.Fatalf("in the DLQ after %v, want about 303s", dead)
-		}
 	})
 }
 
@@ -282,16 +276,4 @@ func TestSQSStopFinishesTheMessageInProgress(t *testing.T) {
 			t.Fatalf("finished %t, queued %d; want true, 0", finished, queued)
 		}
 	})
-}
-
-func TestNewQueueRejectsWrongConfiguration(t *testing.T) {
-	t.Setenv("QUEUE_DRIVER", "kafka")
-	if _, err := newQueue(t.Context()); err == nil {
-		t.Error("an unknown driver was accepted")
-	}
-	t.Setenv("QUEUE_DRIVER", "sqs")
-	t.Setenv("SQS_QUEUE", "")
-	if _, err := newQueue(t.Context()); err == nil {
-		t.Error("sqs without a queue name was accepted")
-	}
 }

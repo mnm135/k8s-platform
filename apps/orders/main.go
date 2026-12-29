@@ -39,24 +39,20 @@ func main() {
 }
 
 func run(ctx context.Context) error {
-	mode := env("MODE", "api")
-	switch mode {
+	switch mode := env("MODE", "api"); mode {
 	case "migrate":
-		cfg, err := dbConfig("DATABASE_URL")
-		if err != nil {
-			return err
-		}
-		if err := migrateUp(ctx, cfg.ConnString(), embedded); err != nil {
-			return err
-		}
-		return grantAppAccess(ctx, cfg.ConnString())
+		return runMigrations(ctx)
 	case "roles":
 		return runRoles(ctx)
 	case "api", "worker":
+		return serve(ctx, mode)
 	default:
 		return errors.New("MODE must be api, worker, migrate or roles")
 	}
+}
 
+// serve runs the API or the worker until ctx ends or the HTTP server fails.
+func serve(ctx context.Context, mode string) error {
 	db, err := newPool(ctx)
 	if err != nil {
 		return err
@@ -69,32 +65,27 @@ func run(ctx context.Context) error {
 	}
 	defer q.Close()
 
+	mux := http.NewServeMux()
+	wake := make(chan struct{}, 1)
 	var process handler
-	if mode == "worker" {
+	// Only the worker needs the queue to be ready. The API accepts orders without it, and the
+	// outbox keeps their events.
+	queueOK := func() bool { return true }
+	if mode == "api" {
+		registerAPI(mux, db, wake)
+	} else {
 		if process, err = newWorker(ctx, db); err != nil {
 			return err
 		}
+		queueOK = q.Connected
 	}
 
 	// The server starts before the dependencies are reachable: liveness must not depend on
 	// them, or an outage of the database would restart every pod. Readiness reports them.
 	var ready atomic.Bool
-	wake := make(chan struct{}, 1)
-	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
-	// Only the worker needs the queue to be ready. The API accepts orders without it, and the
-	// outbox keeps their events.
-	queueOK := q.Connected
-	if mode == "api" {
-		queueOK = func() bool { return true }
-	}
 	mux.HandleFunc("GET /readyz", readyz(&ready, db, queueOK))
 	mux.Handle("GET /metrics", promhttp.Handler())
-
-	if mode == "api" {
-		registerAPI(mux, db, wake)
-	}
-
 	srv := &http.Server{
 		Addr: ":8080", Handler: mux,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -103,48 +94,58 @@ func run(ctx context.Context) error {
 		// first and never sends a request on a connection that is just being closed here.
 		IdleTimeout: 75 * time.Minute,
 	}
-	serveErr := make(chan error, 1)
-	go func() { serveErr <- srv.ListenAndServe() }()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	served := make(chan error, 1)
+	go func() {
+		served <- srv.ListenAndServe()
+		cancel()
+	}()
 	slog.Info("listening", "mode", mode, "addr", srv.Addr)
 
-	// The schema is created by MODE=migrate, the queue idempotently by every worker and by the outbox.
-	for !ready.Load() {
+	var sub subscription
+	if waitForDependencies(ctx, db, q, mode) {
+		if mode == "api" {
+			sub = startOutbox(ctx, db, q, wake)
+		} else {
+			sub, err = q.Consume(ctx, process)
+		}
+		if err == nil {
+			ready.Store(true)
+			<-ctx.Done()
+		}
+	}
+
+	shutdown(srv, sub)
+	if serveErr := <-served; !errors.Is(serveErr, http.ErrServerClosed) {
+		return serveErr
+	}
+	return err
+}
+
+// waitForDependencies returns false when ctx ends first. The schema is created by MODE=migrate,
+// the queue idempotently by every worker and by the outbox.
+func waitForDependencies(ctx context.Context, db *pgxpool.Pool, q queue, mode string) bool {
+	for {
 		err := checkSchema(ctx, db)
 		if err == nil && mode == "worker" {
 			err = q.Setup(ctx)
 		}
 		if err == nil {
-			ready.Store(true)
-			break
+			return true
 		}
 		slog.Warn("waiting for dependencies", "err", err)
 		select {
 		case <-ctx.Done():
-			return shutdown(srv, nil)
-		case err := <-serveErr:
-			return err
+			return false
 		case <-time.After(3 * time.Second):
 		}
 	}
-
-	var sub subscription
-	if mode == "api" {
-		sub = startOutbox(ctx, db, q, wake)
-	} else if sub, err = q.Consume(ctx, process); err != nil {
-		return err
-	}
-
-	select {
-	case <-ctx.Done():
-		return shutdown(srv, sub)
-	case err := <-serveErr:
-		return err
-	}
 }
 
-// shutdown waits for requests and for the messages in progress, so that run closes the
+// shutdown waits for requests and for the messages in progress, so that serve closes the
 // database and queue connections only when nothing uses them any more.
-func shutdown(srv *http.Server, sub subscription) error {
+func shutdown(srv *http.Server, sub subscription) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if sub != nil {
@@ -155,7 +156,6 @@ func shutdown(srv *http.Server, sub subscription) error {
 	if err := srv.Shutdown(ctx); err != nil {
 		slog.Warn("graceful shutdown failed", "err", err)
 	}
-	return nil
 }
 
 func readyz(ready *atomic.Bool, db *pgxpool.Pool, queueOK func() bool) http.HandlerFunc {

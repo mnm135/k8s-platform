@@ -45,10 +45,11 @@ type subscription interface {
 
 // backoff doubles from 1 s up to maxBackoff with every delivery.
 func backoff(delivered uint64) time.Duration {
-	if delivered > 6 {
-		return maxBackoff
+	delay := time.Second
+	for n := uint64(1); n < delivered && delay < maxBackoff; n++ {
+		delay *= 2
 	}
-	return min(time.Second<<max(delivered, 1)>>1, maxBackoff)
+	return min(delay, maxBackoff)
 }
 
 func parseOrderID(body string) (int64, error) {

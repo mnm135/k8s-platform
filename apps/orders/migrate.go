@@ -19,6 +19,18 @@ import (
 //go:embed migrations/*.sql
 var embedded embed.FS
 
+// runMigrations is MODE=migrate.
+func runMigrations(ctx context.Context) error {
+	cfg, err := dbConfig("DATABASE_URL")
+	if err != nil {
+		return err
+	}
+	if err := migrateUp(ctx, cfg.ConnString(), embedded); err != nil {
+		return err
+	}
+	return grantAppAccess(ctx, cfg.ConnString())
+}
+
 // migrateUp applies the missing migrations. Concurrent runs wait for each other on a
 // PostgreSQL advisory lock taken by the library.
 func migrateUp(ctx context.Context, databaseURL string, files fs.FS) (err error) {
