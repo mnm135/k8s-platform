@@ -6,7 +6,7 @@ CLUSTER_NAME   := k8s-platform
 KIND_CONFIG    := infra/kind/cluster.yaml
 KUBE_CONTEXT   := kind-$(CLUSTER_NAME)
 KUBECTL        := kubectl --context $(KUBE_CONTEXT)
-REQUIRED_TOOLS := docker kind kubectl helm
+REQUIRED_TOOLS := docker kind kubectl helm yq
 
 ORDERS_CHART   := charts/orders
 ORDERS_SRC     := apps/orders
@@ -15,9 +15,6 @@ NOTIFIER_SRC   := apps/notifier
 GO_IMAGE       := golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa
 GO_CACHE_VOLUME := k8s-platform-go-cache
 IMAGE_ENV      ?= dev
-ORDERS_REPO    := $(shell awk '/^image:/ {f=1; next} f && /^  repository:/ {print $$2; exit}' $(ORDERS_CHART)/values.yaml)
-ORDERS_TAG     := $(shell awk '/^imageTag:/ {gsub(/"/, "", $$2); print $$2}' gitops/envs/$(IMAGE_ENV)/orders/config.yaml)
-ORDERS_IMAGE   := $(ORDERS_REPO):$(ORDERS_TAG)
 
 K6_IMAGE       := grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
 LOAD_RATE      ?= 20
@@ -60,8 +57,11 @@ cluster: ## Create the local kind cluster (idempotent)
 
 .PHONY: image
 image: ## Offline: build the working tree under the tag deployed in IMAGE_ENV (default dev) and load it into kind
-	docker build -t $(ORDERS_IMAGE) $(ORDERS_SRC)
-	kind load docker-image $(ORDERS_IMAGE) --name $(CLUSTER_NAME)
+	@set -e; repo=$$(yq -e '.image.repository' $(ORDERS_CHART)/values.yaml); \
+	tag=$$(yq -e '.imageTag' gitops/envs/$(IMAGE_ENV)/orders/config.yaml); \
+	set -x; \
+	docker build -t "$$repo:$$tag" $(ORDERS_SRC); \
+	kind load docker-image "$$repo:$$tag" --name $(CLUSTER_NAME)
 
 .PHONY: bootstrap
 bootstrap: ## Install Argo CD once with Helm, apply the root Application and wait until everything is Healthy
@@ -183,7 +183,7 @@ aws-bootstrap-member: ## AWS: access roles for foundation in a workloads account
 
 .PHONY: lint
 lint: ## Run pre-commit hooks (incl. Terraform: fmt, validate, tflint, Checkov) and validate Kubernetes manifests
-	@for t in pre-commit terraform tflint helm kubeconform kubectl; do \
+	@for t in pre-commit terraform tflint helm kubeconform kubectl yq; do \
 	  command -v $$t >/dev/null || { echo "make lint needs '$$t' on PATH (see README)."; exit 1; }; \
 	done
 	pre-commit run --all-files
@@ -205,12 +205,12 @@ lint: ## Run pre-commit hooks (incl. Terraform: fmt, validate, tflint, Checkov) 
 	done
 	helm lint --strict $(ORDERS_CHART)
 	@set -e; for config in gitops/envs/*/orders/config.yaml; do \
-	  grep -qxE 'chartVersion: "[0-9]+\.[0-9]+\.[0-9]+"' $$config && grep -qxE 'imageTag: "sha-[0-9a-f]{7,40}"' $$config || { \
+	  yq -e '(.chartVersion | test("^[0-9]+\.[0-9]+\.[0-9]+$$")) and (.imageTag | test("^sha-[0-9a-f]{7,40}$$"))' $$config >/dev/null || { \
 	    echo "$$config must set chartVersion: \"x.y.z\" and imageTag: \"sha-<commit>\""; exit 1; }; \
 	done
 	@set -e -o pipefail; for values in gitops/envs/*/orders/values*.yaml; do \
 	  dir=$$(dirname $$values); env=$$(basename $$(dirname $$dir)); echo "orders-$$env ($$(basename $$values)):"; \
-	  tag=$$(awk '/^imageTag:/ {gsub(/"/, "", $$2); print $$2}' $$dir/config.yaml); \
+	  tag=$$(yq '.imageTag' $$dir/config.yaml); \
 	  set -- --values $$dir/values.yaml --set-string image.tag=$$tag; \
 	  case $$values in *-eks.yaml) set -- "$$@" --values $$values $(ORDERS_EKS_ARGS);; esac; \
 	  helm lint --strict $(ORDERS_CHART) "$$@" --quiet; \

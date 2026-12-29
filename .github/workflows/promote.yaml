@@ -18,7 +18,6 @@ env:
   CHART_REPO: ghcr.io/${{ github.repository }}/charts
   SOURCE_ENV: dev
   TARGET_ENV: prod
-  PROMOTE_BRANCH: release/orders-prod
 
 jobs:
   promote:
@@ -39,13 +38,12 @@ jobs:
       - name: Read both environments
         id: read
         run: |
-          read_key() { awk -v key="$1:" '$1 == key {gsub(/"/, "", $2); print $2}' "$2"; }
           release=()
           for role in source target; do
             [ "$role" = source ] && env=$SOURCE_ENV || env=$TARGET_ENV
             config="gitops/envs/${env}/orders/config.yaml"
-            tag=$(read_key imageTag "$config")
-            chart=$(read_key chartVersion "$config")
+            tag=$(yq '.imageTag' "$config")
+            chart=$(yq '.chartVersion' "$config")
             [[ "$tag" =~ ^sha-[0-9a-f]{7,40}$ ]] || { echo "::error file=${config}::unexpected imageTag '${tag}'"; exit 1; }
             [[ "$chart" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error file=${config}::unexpected chartVersion '${chart}'"; exit 1; }
             echo "${env}: image ${tag}, chart ${chart}"
@@ -162,7 +160,7 @@ jobs:
         with:
           token: ${{ steps.app-token.outputs.token }}
           sign-commits: true
-          branch: ${{ env.PROMOTE_BRANCH }}
+          branch: release/orders-prod
           delete-branch: true
           add-paths: gitops/envs/${{ env.TARGET_ENV }}/orders/config.yaml
           commit-message: "promote orders ${{ steps.read.outputs.source_tag }} (chart ${{ steps.read.outputs.source_chart }}) to ${{ env.TARGET_ENV }}"

@@ -10,17 +10,20 @@ spec:
   goTemplate: true
   goTemplateOptions: ["missingkey=error"]
   generators:
-    - list:
-        elements:
-          - env: dev
-          - env: prod
+    - git:
+        repoURL: https://github.com/mnm135/k8s-platform.git
+        revision: main
+        files:
+          - path: gitops/envs/*/orders/config.yaml
+        values:
+          env: "{{ index .path.segments 2 }}"
+  syncPolicy:
+    preserveResourcesOnDeletion: true
   template:
     metadata:
-      name: network-baseline-{{ .env }}
+      name: network-baseline-{{ .values.env }}
       labels:
-        env: "{{ .env }}"
-      finalizers:
-        - resources-finalizer.argocd.argoproj.io
+        env: "{{ .values.env }}"
     spec:
       project: platform
       source:
@@ -28,10 +31,10 @@ spec:
         targetRevision: main
         path: policies/network/baseline
         kustomize:
-          namespace: "orders-{{ .env }}"
+          namespace: "orders-{{ .values.env }}"
       destination:
         server: https://kubernetes.default.svc
-        namespace: orders-{{ .env }}
+        namespace: orders-{{ .values.env }}
       syncPolicy:
         automated:
           prune: true

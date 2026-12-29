@@ -18,12 +18,9 @@ case "${cluster}:${context}" in
     ;;
 esac
 
-app="gitops/apps/base/argocd.yaml"
-version=$(awk '/chart: argo-cd/ {f=1} f && /targetRevision:/ {print $2; exit}' "$app")
-[ -n "$version" ] || {
-  echo "No argo-cd chart version in ${app}." >&2
-  exit 1
-}
+# Helm would install the newest chart for an empty version.
+version=$(yq -e '.spec.sources[] | select(.chart == "argo-cd") | .targetRevision | select(length > 0)' \
+  gitops/apps/base/argocd.yaml)
 
 k() { kubectl --context "$context" "$@"; }
 h() { helm --kube-context "$context" "$@"; }

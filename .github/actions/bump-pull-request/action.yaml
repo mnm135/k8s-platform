@@ -1,0 +1,60 @@
+name: bump pull request
+description: >-
+  Opens or updates a pull request of the release bot with one changed file and turns on
+  auto-merge. The job checks out the repository and changes the file before this step.
+
+inputs:
+  client-id:
+    description: Client ID of the release bot (GitHub App).
+    required: true
+  private-key:
+    description: Private key of the release bot, from the release environment.
+    required: true
+  path:
+    description: The changed file; nothing else gets into the commit.
+    required: true
+  branch:
+    description: Branch of the pull request; an open one is updated.
+    required: true
+  title:
+    description: Title of the pull request and the commit message.
+    required: true
+  body:
+    description: Description of the pull request.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Show the change
+      shell: bash
+      env:
+        FILE: ${{ inputs.path }}
+      run: git diff -- "$FILE"
+    - name: Release bot token
+      id: app-token
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+      with:
+        client-id: ${{ inputs.client-id }}
+        private-key: ${{ inputs.private-key }}
+        permission-contents: write
+        permission-pull-requests: write
+    - name: Open or update the pull request
+      id: pr
+      uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+      with:
+        token: ${{ steps.app-token.outputs.token }}
+        sign-commits: true
+        branch: ${{ inputs.branch }}
+        delete-branch: true
+        add-paths: ${{ inputs.path }}
+        commit-message: ${{ inputs.title }}
+        title: ${{ inputs.title }}
+        body: ${{ inputs.body }}
+    - name: Enable auto-merge
+      if: steps.pr.outputs.pull-request-number != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        PR_NUMBER: ${{ steps.pr.outputs.pull-request-number }}
+      run: gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --auto --squash

@@ -151,7 +151,7 @@ case "$command" in
     for stack in network eks services edge; do run_stack "$stack" plan; done
     ;;
   up)
-    for tool in kubectl helm; do
+    for tool in kubectl helm yq; do
       command -v "$tool" >/dev/null || { echo "'${tool}' is not on PATH (see README)." >&2; exit 1; }
     done
     set_stack_inputs
