@@ -58,7 +58,7 @@ module "notifier" {
 
   name           = local.name
   event_bus_name = module.orders_services.event_bus_name
-  image_uri      = "${var.account_id}.dkr.ecr.${var.region}.amazonaws.com/notifier:${local.notifier_image_tag}"
+  image_uri      = "${var.account_id}.dkr.ecr.${local.region}.amazonaws.com/notifier:${local.notifier_image_tag}"
 
   sender    = local.sender
   recipient = var.notification_email

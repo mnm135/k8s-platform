@@ -1,5 +1,9 @@
+locals {
+  region = "eu-north-1"
+}
+
 provider "aws" {
-  region = var.region
+  region = local.region
 
   allowed_account_ids = [var.account_id]
 
@@ -7,7 +11,7 @@ provider "aws" {
     tags = {
       project    = "k8s-platform"
       stack      = "bootstrap"
-      owner      = var.owner
+      owner      = "platform"
       managed-by = "terraform"
       repository = "github.com/mnm135/k8s-platform"
     }

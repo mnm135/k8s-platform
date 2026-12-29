@@ -8,23 +8,6 @@ variable "account_id" {
   }
 }
 
-variable "region" {
-  description = "Primary AWS region."
-  type        = string
-  default     = "eu-north-1"
-
-  validation {
-    condition     = var.region == "eu-north-1"
-    error_message = "Workloads accounts use eu-north-1; us-east-1 only allows global services (RegionFloor SCP)."
-  }
-}
-
-variable "owner" {
-  description = "Value of the owner cost allocation tag."
-  type        = string
-  default     = "platform"
-}
-
 variable "notification_email" {
   description = "Address that receives the e-mails about finished orders. env.sh reads it from SES; not committed."
   type        = string

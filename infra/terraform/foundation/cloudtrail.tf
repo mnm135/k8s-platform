@@ -1,6 +1,6 @@
 locals {
   trail_name       = "k8s-platform-org-trail"
-  trail_arn        = "arn:aws:cloudtrail:${var.region}:${var.account_id}:trail/${local.trail_name}"
+  trail_arn        = "arn:aws:cloudtrail:${local.region}:${var.account_id}:trail/${local.trail_name}"
   trail_bucket     = "k8s-platform-cloudtrail-${var.account_id}"
   organisation_id  = aws_organizations_organization.this.id
   trail_log_prefix = "arn:aws:s3:::${local.trail_bucket}/AWSLogs"

@@ -8,23 +8,6 @@ variable "account_id" {
   }
 }
 
-variable "region" {
-  description = "Primary AWS region."
-  type        = string
-  default     = "eu-north-1"
-
-  validation {
-    condition     = var.region == "eu-north-1"
-    error_message = "Workloads accounts use eu-north-1; us-east-1 only allows global services (RegionFloor SCP)."
-  }
-}
-
-variable "owner" {
-  description = "Value of the owner cost allocation tag."
-  type        = string
-  default     = "platform"
-}
-
 variable "github_oidc_subject_prefix" {
   description = "Start of the OIDC sub claim of this repository's workflows (immutable form, same value as in the bootstrap stack)."
   type        = string

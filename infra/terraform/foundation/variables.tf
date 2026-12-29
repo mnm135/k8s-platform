@@ -8,23 +8,6 @@ variable "account_id" {
   }
 }
 
-variable "region" {
-  description = "Primary AWS region."
-  type        = string
-  default     = "eu-north-1"
-
-  validation {
-    condition     = contains(["eu-north-1", "us-east-1"], var.region)
-    error_message = "Only eu-north-1 and us-east-1 are allowed (RegionFloor SCP, ADR 0019)."
-  }
-}
-
-variable "owner" {
-  description = "Value of the owner cost allocation tag."
-  type        = string
-  default     = "platform"
-}
-
 variable "workloads_prod_account_id" {
   description = "ID of the existing account (project aws-k8s-platform) adopted as workloads-prod. Not committed."
   type        = string

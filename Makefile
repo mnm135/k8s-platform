@@ -6,7 +6,7 @@ CLUSTER_NAME   := k8s-platform
 KIND_CONFIG    := infra/kind/cluster.yaml
 KUBE_CONTEXT   := kind-$(CLUSTER_NAME)
 KUBECTL        := kubectl --context $(KUBE_CONTEXT)
-REQUIRED_TOOLS := docker kind kubectl helm kubeconform pre-commit gitleaks
+REQUIRED_TOOLS := docker kind kubectl helm
 
 ORDERS_CHART   := charts/orders
 ORDERS_SRC     := apps/orders
@@ -27,6 +27,7 @@ LOAD_HOST      := $(if $(filter prod,$(LOAD_ENV)),orders,orders-$(LOAD_ENV)).pla
 
 # Placeholders for what the Argo CD cluster Secret provides on EKS.
 ORDERS_EKS_ARGS := --set externalDatabase.host=db.example.com --set externalDatabase.secrets.master=example
+TERRAFORM_TEST_DIRS := $(patsubst %/tests,%,$(wildcard infra/terraform/modules/*/tests)) $(patsubst %/,%,$(sort $(dir $(wildcard infra/terraform/envs/*/*.tftest.hcl))))
 CRD_SCHEMAS := https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
 
 .PHONY: help
@@ -34,7 +35,7 @@ help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z_-]+:.*##/ {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 .PHONY: tools-check
-tools-check: ## Verify that required CLI tools are installed and Docker is running
+tools-check: ## Verify that the CLI tools for the local platform are installed and Docker is running
 	@missing=0; \
 	for t in $(REQUIRED_TOOLS); do \
 	  if command -v $$t >/dev/null 2>&1; then printf "  ok       %s\n" $$t; \
@@ -142,10 +143,10 @@ test-terraform-filters: ## Run the regression tests of the filter for published 
 
 .PHONY: test-terraform
 test-terraform: ## Test the Terraform modules and their agreement with gitops against a mocked AWS provider (no account needed)
-	@set -e; for dir in modules/{network,eks-cluster,ecr,environment-dns,edge,orders-services,notifier,alerts,email} envs/dev; do \
+	@set -e; for dir in $(TERRAFORM_TEST_DIRS); do \
 	  echo ">> $$dir"; \
-	  terraform -chdir=infra/terraform/$$dir init -backend=false -input=false >/dev/null; \
-	  terraform -chdir=infra/terraform/$$dir test; \
+	  terraform -chdir=$$dir init -backend=false -input=false >/dev/null; \
+	  terraform -chdir=$$dir test; \
 	done
 
 .PHONY: aws-up

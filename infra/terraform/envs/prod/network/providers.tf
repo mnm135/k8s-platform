@@ -1,5 +1,5 @@
 provider "aws" {
-  region = var.region
+  region = "eu-north-1"
 
   allowed_account_ids = [var.account_id]
 
@@ -8,7 +8,7 @@ provider "aws" {
       project    = "k8s-platform"
       env        = "prod"
       stack      = "envs/prod/network"
-      owner      = var.owner
+      owner      = "platform"
       managed-by = "terraform"
       repository = "github.com/mnm135/k8s-platform"
     }

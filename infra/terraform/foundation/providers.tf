@@ -1,15 +1,17 @@
 locals {
+  region = "eu-north-1"
+
   default_tags = {
     project    = "k8s-platform"
     stack      = "foundation"
-    owner      = var.owner
+    owner      = "platform"
     managed-by = "terraform"
     repository = "github.com/mnm135/k8s-platform"
   }
 }
 
 provider "aws" {
-  region = var.region
+  region = local.region
 
   allowed_account_ids = [var.account_id]
 
@@ -39,7 +41,7 @@ locals {
 
 provider "aws" {
   alias  = "dev"
-  region = var.region
+  region = local.region
 
   allowed_account_ids = [local.workloads_account_ids.dev]
 
@@ -55,7 +57,7 @@ provider "aws" {
 
 provider "aws" {
   alias  = "prod"
-  region = var.region
+  region = local.region
 
   allowed_account_ids = [local.workloads_account_ids.prod]
 

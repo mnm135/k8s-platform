@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 : "${TF_VAR_account_id:?Set TF_VAR_account_id to the management account ID}"
-region="${TF_VAR_region:-eu-north-1}"
+region="eu-north-1"
 first_run="${FIRST_RUN:-false}"
 
 bucket="k8s-platform-tfstate-${TF_VAR_account_id}"
