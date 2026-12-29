@@ -294,6 +294,7 @@ jobs:
           private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
           path: ${{ env.DEV_CONFIG }}
           branch: release/orders-dev
+          auto-merge: "true"
           title: "deploy orders ${{ needs.publish.outputs.tag }} (chart ${{ needs.publish-chart.outputs.version }}) to dev"
           body: |
             Points the dev environment at the image built from ${{ needs.publish.outputs.commit }}
@@ -327,6 +328,7 @@ jobs:
           private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
           path: ${{ env.DEV_NOTIFIER_TAG }}
           branch: release/notifier-dev
+          auto-merge: "true"
           title: "deploy notifier ${{ needs.publish-notifier.outputs.tag }} to dev"
           body: |
             Points the notifier Lambda of dev at the image built from ${{ needs.publish-notifier.outputs.commit }}.

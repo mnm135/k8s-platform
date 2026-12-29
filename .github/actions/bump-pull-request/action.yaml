@@ -1,7 +1,7 @@
 name: bump pull request
 description: >-
-  Opens or updates a pull request of the release bot with one changed file and turns on
-  auto-merge. The job checks out the repository and changes the file before this step.
+  Opens or updates a pull request of the release bot with one changed file. The job checks
+  out the repository and changes the file before this step.
 
 inputs:
   client-id:
@@ -22,6 +22,12 @@ inputs:
   body:
     description: Description of the pull request.
     required: true
+  assignees:
+    description: People to assign, separated by commas.
+    default: ""
+  auto-merge:
+    description: Set to "true" to merge once the required checks pass; otherwise a person merges.
+    default: "false"
 
 runs:
   using: composite
@@ -51,8 +57,15 @@ runs:
         commit-message: ${{ inputs.title }}
         title: ${{ inputs.title }}
         body: ${{ inputs.body }}
+        assignees: ${{ inputs.assignees }}
+    - name: Summary
+      if: steps.pr.outputs.pull-request-url != ''
+      shell: bash
+      env:
+        PR_URL: ${{ steps.pr.outputs.pull-request-url }}
+      run: echo "Pull request ${PR_URL}" >> "$GITHUB_STEP_SUMMARY"
     - name: Enable auto-merge
-      if: steps.pr.outputs.pull-request-number != ''
+      if: inputs.auto-merge == 'true' && steps.pr.outputs.pull-request-number != ''
       shell: bash
       env:
         GH_TOKEN: ${{ steps.app-token.outputs.token }}
