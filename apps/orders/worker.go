@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"os"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -13,6 +15,22 @@ import (
 // processTime limits one attempt. With the call that confirms or returns the message it has to
 // fit in the 30 s after which both queues deliver the message again.
 const processTime = 10 * time.Second
+
+// newWorker reads the configuration of MODE=worker and returns the handler of its messages.
+func newWorker(ctx context.Context, db *pgxpool.Pool) (handler, error) {
+	work, err := time.ParseDuration(env("WORK_DURATION", "2s"))
+	if err != nil {
+		return nil, err
+	}
+	if work >= processTime {
+		return nil, fmt.Errorf("WORK_DURATION must be shorter than %s", processTime)
+	}
+	publish, err := newPublisher(ctx, os.Getenv("EVENT_BUS"))
+	if err != nil {
+		return nil, err
+	}
+	return withTimeout(processOrder(db, work, publish), processTime), nil
+}
 
 // withTimeout also cancels a statement that waits for a lock, so attempts for the same order
 // do not pile up and shutdown gets its connection back.

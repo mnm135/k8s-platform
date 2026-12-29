@@ -193,7 +193,7 @@ func createPublishedOrder(t *testing.T, db *pgxpool.Pool, q queue) {
 	if rec := createOrder(db, nil); rec.Code != http.StatusCreated {
 		t.Fatalf("POST: status = %d, want %d", rec.Code, http.StatusCreated)
 	}
-	if n, err := publishBatch(t.Context(), db, q); n != 1 || err != nil {
+	if n, err := publishBatch(t.Context(), db, q.Publish); n != 1 || err != nil {
 		t.Fatalf("publishBatch = %d, %v; want 1", n, err)
 	}
 }

@@ -94,7 +94,7 @@ func (p *outboxPublisher) publish(ctx context.Context, queueReady *bool) (int, e
 		*queueReady = true
 	}
 	// A batch in progress is finished after SIGTERM, so its events are not sent twice.
-	n, err := publishBatch(context.WithoutCancel(ctx), p.db, p.q)
+	n, err := publishBatch(context.WithoutCancel(ctx), p.db, p.q.Publish)
 	if err != nil {
 		*queueReady = false // the queue may come back without the stream
 	}
@@ -104,7 +104,7 @@ func (p *outboxPublisher) publish(ctx context.Context, queueReady *bool) (int, e
 // publishBatch sends the oldest events and deletes them in the same transaction. SKIP LOCKED
 // gives every replica different rows. A crash between sending and the commit sends an event
 // again, so delivery is at least once.
-func publishBatch(ctx context.Context, db *pgxpool.Pool, q queue) (int, error) {
+func publishBatch(ctx context.Context, db *pgxpool.Pool, publish func(ctx context.Context, orderID int64) error) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, outboxBatchTime)
 	defer cancel()
 	deadline, _ := ctx.Deadline()
@@ -127,7 +127,7 @@ func publishBatch(ctx context.Context, db *pgxpool.Pool, q queue) (int, error) {
 			if publishErr = sendCtx.Err(); publishErr != nil {
 				break
 			}
-			if publishErr = q.Publish(sendCtx, e.OrderID); publishErr != nil {
+			if publishErr = publish(sendCtx, e.OrderID); publishErr != nil {
 				break // commit what was sent before the failure
 			}
 			sent = append(sent, e.ID)

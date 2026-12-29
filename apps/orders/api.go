@@ -34,14 +34,17 @@ type order struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// registerAPI signals wake after storing an order, so its event does not wait for the next poll.
 func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, wake chan<- struct{}) {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(indexHTML)
 	})
+	mux.HandleFunc("GET /api/orders", instrument("list", listHandler(db)))
+	mux.HandleFunc("POST /api/orders", instrument("create", createHandler(db, wake)))
+}
 
-	mux.HandleFunc("GET /api/orders", instrument("list", func(w http.ResponseWriter, r *http.Request) {
+func listHandler(db *pgxpool.Pool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		rows, err := db.Query(r.Context(), `SELECT id, item, status, created_at FROM orders ORDER BY id DESC LIMIT 20`)
 		if err != nil {
 			httpError(w, err)
@@ -53,9 +56,12 @@ func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, wake chan<- struct{}) {
 			return
 		}
 		writeJSON(w, http.StatusOK, orders)
-	}))
+	}
+}
 
-	mux.HandleFunc("POST /api/orders", instrument("create", func(w http.ResponseWriter, r *http.Request) {
+// createHandler signals wake after storing an order, so its event does not wait for the next poll.
+func createHandler(db *pgxpool.Pool, wake chan<- struct{}) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		key, err := idempotencyKey(r.Header)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -100,7 +106,7 @@ func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, wake chan<- struct{}) {
 			}
 		}
 		writeJSON(w, http.StatusCreated, o)
-	}))
+	}
 }
 
 // idempotencyKey returns nil when the client sent no key.

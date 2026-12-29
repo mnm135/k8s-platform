@@ -15,7 +15,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -70,17 +69,9 @@ func run(ctx context.Context) error {
 	}
 	defer q.Close()
 
-	work, err := time.ParseDuration(env("WORK_DURATION", "2s"))
-	if err != nil {
-		return err
-	}
-	if work >= processTime {
-		return fmt.Errorf("WORK_DURATION must be shorter than %s", processTime)
-	}
-
-	var publish publisher
+	var process handler
 	if mode == "worker" {
-		if publish, err = newPublisher(ctx, os.Getenv("EVENT_BUS")); err != nil {
+		if process, err = newWorker(ctx, db); err != nil {
 			return err
 		}
 	}
@@ -139,7 +130,7 @@ func run(ctx context.Context) error {
 	var sub subscription
 	if mode == "api" {
 		sub = startOutbox(ctx, db, q, wake)
-	} else if sub, err = q.Consume(ctx, withTimeout(processOrder(db, work, publish), processTime)); err != nil {
+	} else if sub, err = q.Consume(ctx, process); err != nil {
 		return err
 	}
 

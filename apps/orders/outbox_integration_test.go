@@ -84,14 +84,6 @@ func (p *proxy) set(up bool) {
 	}
 }
 
-// fakePublish replaces Publish of a real queue.
-type fakePublish struct {
-	queue
-	publish func(ctx context.Context, id int64) error
-}
-
-func (f fakePublish) Publish(ctx context.Context, id int64) error { return f.publish(ctx, id) }
-
 func count(t *testing.T, db *pgxpool.Pool, query string) (n int) {
 	t.Helper()
 	if err := db.QueryRow(t.Context(), query).Scan(&n); err != nil {
@@ -229,7 +221,7 @@ func TestReplicasShareTheOutbox(t *testing.T) {
 	for range 4 {
 		wg.Go(func() {
 			for {
-				n, err := publishBatch(t.Context(), db, q)
+				n, err := publishBatch(t.Context(), db, q.Publish)
 				if err != nil {
 					t.Error(err)
 					return
@@ -252,12 +244,12 @@ func TestPublishFailureKeepsUnsentEvents(t *testing.T) {
 	if _, err := db.Exec(t.Context(), `INSERT INTO outbox (order_id) SELECT generate_series(1, 5)`); err != nil {
 		t.Fatal(err)
 	}
-	failing := fakePublish{q, func(ctx context.Context, id int64) error {
+	failing := func(ctx context.Context, id int64) error {
 		if id == 3 {
 			return errors.New("queue is down")
 		}
 		return q.Publish(ctx, id)
-	}}
+	}
 	if n, err := publishBatch(t.Context(), db, failing); n != 2 || err == nil {
 		t.Fatalf("publishBatch = %d, %v; want 2 and an error", n, err)
 	}
@@ -283,7 +275,7 @@ func TestSlowBatchKeepsWhatWasSent(t *testing.T) {
 			time.AfterFunc(dbDelay, func() { _ = tx.Rollback(context.Background()) })
 
 			sent := 0
-			slow := fakePublish{publish: func(ctx context.Context, _ int64) error {
+			slow := func(ctx context.Context, _ int64) error {
 				select {
 				case <-time.After(150 * time.Millisecond):
 					sent++
@@ -291,7 +283,7 @@ func TestSlowBatchKeepsWhatWasSent(t *testing.T) {
 				case <-ctx.Done():
 					return ctx.Err()
 				}
-			}}
+			}
 			ctx, cancel := context.WithTimeout(t.Context(), outboxCommitTime+2*time.Second)
 			defer cancel()
 			n, err := publishBatch(ctx, db, slow)
@@ -310,10 +302,10 @@ func TestNothingIsSentWithoutTimeToCommit(t *testing.T) {
 	createOrder(db, nil)
 	ctx, cancel := context.WithTimeout(t.Context(), outboxCommitTime-time.Second)
 	defer cancel()
-	unexpected := fakePublish{publish: func(context.Context, int64) error {
+	unexpected := func(context.Context, int64) error {
 		t.Error("an event was sent")
 		return nil
-	}}
+	}
 	if n, err := publishBatch(ctx, db, unexpected); n != 0 || err == nil {
 		t.Fatalf("publishBatch = %d, %v; want 0 and an error", n, err)
 	}
@@ -345,15 +337,15 @@ func TestPublisherCrashBeforeCommitSendsAgain(t *testing.T) {
 	db, q := newTestDB(t), newTestQueue(t)
 	createOrder(db, nil)
 	ctx, crash := context.WithCancel(t.Context())
-	crashing := fakePublish{q, func(ctx context.Context, id int64) error {
+	crashing := func(ctx context.Context, id int64) error {
 		err := q.Publish(ctx, id)
 		crash()
 		return err
-	}}
+	}
 	if _, err := publishBatch(ctx, db, crashing); err == nil {
 		t.Fatal("the transaction was committed after the crash")
 	}
-	if n, err := publishBatch(t.Context(), db, q); n != 1 || err != nil {
+	if n, err := publishBatch(t.Context(), db, q.Publish); n != 1 || err != nil {
 		t.Fatalf("publishBatch after the crash = %d, %v; want 1", n, err)
 	}
 	if got := queueLength(t, q); got != 2 {

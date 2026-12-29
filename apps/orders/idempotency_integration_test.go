@@ -57,7 +57,7 @@ func TestRepeatedKeyReturnsTheSameOrder(t *testing.T) {
 	wantOrdersAndEvents(t, db, 1, 1)
 
 	// A retry that comes after the order was processed must not send it to the queue again.
-	if n, err := publishBatch(t.Context(), db, q); n != 1 || err != nil {
+	if n, err := publishBatch(t.Context(), db, q.Publish); n != 1 || err != nil {
 		t.Fatalf("publishBatch = %d, %v; want 1", n, err)
 	}
 	if err := processOrder(db, 0, logEvent)(t.Context(), first.ID); err != nil {
