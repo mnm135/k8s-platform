@@ -98,8 +98,6 @@ jobs:
           fi
       - name: terraform plan
         id: plan
-        env:
-          STACK: ${{ inputs.stack }}
         run: |
           set +e
           terraform plan -no-color -lock-timeout=5m -detailed-exitcode -out="$PLAN_FILE" >plan.raw 2>&1
@@ -118,63 +116,48 @@ jobs:
             echo "changes=${changes}"
             echo "summary=${summary}"
           } >>"$GITHUB_OUTPUT"
-      - name: Plan in the job summary
+      - name: Plan report in the job summary
         env:
           STACK: ${{ inputs.stack }}
           SUMMARY: ${{ steps.plan.outputs.summary }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          APPLY_NOTE: >-
+            ${{ inputs.apply
+            && 'Changes are applied from `main`, with approval.'
+            || 'Plan only: this stack is billed by the hour and is applied with `make aws-up`, not by a merge.' }}
         run: |
-          {
-            echo "### Terraform plan: \`${STACK}\`"
-            echo
-            echo "**${SUMMARY}**"
-            echo
-            echo '<details><summary>Planned operations</summary>'
-            echo
-            echo '```'
-            cat plan.public.txt
-            echo '```'
-            echo '</details>'
-            echo
-            echo "The full plan is the encrypted artifact \`plan-text-${ARTIFACT}\` (README, Pipeline)."
-          } >>"$GITHUB_STEP_SUMMARY"
-      - name: Plan as a pull request comment
+          # GitHub rejects comments over 65536 characters.
+          limit=60000
+          operations=$(head -c "$limit" plan.public.txt)
+          if [ "$(wc -c <plan.public.txt)" -gt "$limit" ]; then
+            operations="${operations%$'\n'*}"$'\n... truncated.'
+          fi
+          cat >report.md <<EOF
+          ### Terraform plan: \`${STACK}\`
+
+          **${SUMMARY}**
+
+          Commit ${HEAD_SHA:0:7}, [workflow run](${RUN_URL}). ${APPLY_NOTE}
+          Only the planned operations are shown; the full plan is the encrypted artifact \`plan-text-${ARTIFACT}\` of the run.
+
+          <details><summary>Planned operations</summary>
+
+          ~~~
+          ${operations}
+          ~~~
+          </details>
+          EOF
+          cat report.md >>"$GITHUB_STEP_SUMMARY"
+      - name: Plan report as a pull request comment
         if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           STACK: ${{ inputs.stack }}
-          SUMMARY: ${{ steps.plan.outputs.summary }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          APPLY_NOTE: >-
-            ${{ inputs.apply
-            && 'Apply runs after merge to `main`, with approval.'
-            || 'Plan only: this stack is billed by the hour and is applied with `make aws-up`, not by a merge.' }}
         run: |
           marker="<!-- terraform-plan:${STACK} -->"
-          limit=60000
-          {
-            echo "$marker"
-            echo "### Terraform plan: \`${STACK}\`"
-            echo
-            echo "**${SUMMARY}**"
-            echo
-            echo "Commit ${HEAD_SHA:0:7}, [workflow run](${RUN_URL}). ${APPLY_NOTE}"
-            echo "Only the planned operations are shown; the full plan is the encrypted artifact \`plan-text-${ARTIFACT}\` of the run."
-            echo
-            echo '<details><summary>Planned operations</summary>'
-            echo
-            echo '```'
-            if [ "$(wc -c <plan.public.txt)" -gt "$limit" ]; then
-              head -c "$limit" plan.public.txt
-              echo
-              echo "... truncated."
-            else
-              cat plan.public.txt
-            fi
-            echo '```'
-            echo '</details>'
-          } >comment.md
+          { echo "$marker"; cat report.md; } >comment.md
           # Update the comment from the previous push instead of adding a new one.
           id=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"${marker}\"))) | .id" | tail -1)
@@ -275,8 +258,6 @@ jobs:
             --output "$PLAN_FILE" --decrypt "${PLAN_FILE}.gpg" <<<"$TF_PLAN_PASSPHRASE"
       - name: terraform apply
         id: apply
-        env:
-          STACK: ${{ inputs.stack }}
         run: |
           # apply.raw stays on the runner and leaves it only encrypted (see below);
           # the log shows the allowed progress lines as they come.
