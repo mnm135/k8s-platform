@@ -153,11 +153,11 @@ aws-up: ## AWS: create the billed-by-the-hour stacks of an environment, Argo CD 
 	infra/terraform/envs/env.sh up "$(ENV)"
 
 .PHONY: aws-plan
-aws-plan: ## AWS: plan the same stacks without changing anything; ENV=dev, AWS_PROFILE as above
+aws-plan: ## AWS: plan the same stacks of a running environment without changing anything; ENV=dev, AWS_PROFILE as above
 	infra/terraform/envs/env.sh plan "$(ENV)"
 
 .PHONY: aws-destroy
-aws-destroy: ## AWS: delete CloudFront, load balancers, volumes and nodes made by the cluster, destroy the same stacks (base stays) and check that nothing billed by the hour is left; ENV=dev
+aws-destroy: ## AWS: delete CloudFront, the load balancer and the nodes made by the cluster, destroy the same stacks (base stays) and check that nothing billed by the hour is left; ENV=dev
 	infra/terraform/envs/env.sh destroy "$(ENV)"
 
 .PHONY: aws-leftovers
