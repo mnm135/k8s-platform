@@ -39,16 +39,15 @@ jobs:
       - name: Read both environments
         id: read
         run: |
-          image_tag() { awk '/^image:/ {in_image=1; next} /^[^ ]/ {in_image=0} in_image && /^  tag:/ {gsub(/"/, "", $2); print $2}' "$1"; }
-          chart_version() { awk '/^chartVersion:/ {gsub(/"/, "", $2); print $2}' "$1"; }
+          read_key() { awk -v key="$1:" '$1 == key {gsub(/"/, "", $2); print $2}' "$2"; }
           release=()
           for role in source target; do
             [ "$role" = source ] && env=$SOURCE_ENV || env=$TARGET_ENV
-            dir="gitops/envs/${env}/orders"
-            tag=$(image_tag "${dir}/values.yaml")
-            chart=$(chart_version "${dir}/config.yaml")
-            [[ "$tag" =~ ^sha-[0-9a-f]{7,40}$ ]] || { echo "::error file=${dir}/values.yaml::unexpected image.tag '${tag}'"; exit 1; }
-            [[ "$chart" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error file=${dir}/config.yaml::unexpected chartVersion '${chart}'"; exit 1; }
+            config="gitops/envs/${env}/orders/config.yaml"
+            tag=$(read_key imageTag "$config")
+            chart=$(read_key chartVersion "$config")
+            [[ "$tag" =~ ^sha-[0-9a-f]{7,40}$ ]] || { echo "::error file=${config}::unexpected imageTag '${tag}'"; exit 1; }
+            [[ "$chart" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error file=${config}::unexpected chartVersion '${chart}'"; exit 1; }
             echo "${env}: image ${tag}, chart ${chart}"
             echo "${role}_tag=${tag}" >> "$GITHUB_OUTPUT"
             echo "${role}_chart=${chart}" >> "$GITHUB_OUTPUT"
@@ -94,16 +93,8 @@ jobs:
 
       - name: Point prod at the dev release
         if: steps.read.outputs.changed == 'true'
-        env:
-          TAG: ${{ steps.read.outputs.source_tag }}
-          CHART: ${{ steps.read.outputs.source_chart }}
         run: |
-          values="gitops/envs/${TARGET_ENV}/orders/values.yaml"
-          config="gitops/envs/${TARGET_ENV}/orders/config.yaml"
-          sed -i -E "/^image:/,/^[^ ]/ s/^(  tag: ).*/\1\"${TAG}\"/" "$values"
-          grep -qx "  tag: \"${TAG}\"" "$values" || { echo "image.tag not set in $values"; exit 1; }
-          sed -i -E "s/^(chartVersion: ).*/\1\"${CHART}\"/" "$config"
-          grep -qx "chartVersion: \"${CHART}\"" "$config" || { echo "chartVersion not set in $config"; exit 1; }
+          cp "gitops/envs/${SOURCE_ENV}/orders/config.yaml" "gitops/envs/${TARGET_ENV}/orders/config.yaml"
           git diff
 
       - name: Pull request description
@@ -173,9 +164,7 @@ jobs:
           sign-commits: true
           branch: ${{ env.PROMOTE_BRANCH }}
           delete-branch: true
-          add-paths: |
-            gitops/envs/${{ env.TARGET_ENV }}/orders/values.yaml
-            gitops/envs/${{ env.TARGET_ENV }}/orders/config.yaml
+          add-paths: gitops/envs/${{ env.TARGET_ENV }}/orders/config.yaml
           commit-message: "promote orders ${{ steps.read.outputs.source_tag }} (chart ${{ steps.read.outputs.source_chart }}) to ${{ env.TARGET_ENV }}"
           title: "promote orders ${{ steps.read.outputs.source_tag }} (chart ${{ steps.read.outputs.source_chart }}) to ${{ env.TARGET_ENV }}"
           body-path: ${{ runner.temp }}/pr-body.md

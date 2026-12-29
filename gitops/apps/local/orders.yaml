@@ -34,6 +34,9 @@ spec:
             releaseName: orders
             valueFiles:
               - $values/gitops/envs/{{ .values.env }}/orders/values.yaml
+            valuesObject:
+              image:
+                tag: "{{ .imageTag }}"
         - repoURL: https://github.com/mnm135/k8s-platform.git
           targetRevision: main
           ref: values

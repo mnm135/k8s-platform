@@ -42,6 +42,7 @@ spec:
             valuesObject:
               image:
                 repository: "{{ .metadata.annotations.ecr_registry }}/orders"
+                tag: "{{ .imageTag }}"
               externalDatabase:
                 host: "{{ .metadata.annotations.orders_database_host }}"
                 secrets:

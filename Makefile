@@ -16,7 +16,7 @@ GO_IMAGE       := golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd
 GO_CACHE_VOLUME := k8s-platform-go-cache
 IMAGE_ENV      ?= dev
 ORDERS_REPO    := $(shell awk '/^image:/ {f=1; next} f && /^  repository:/ {print $$2; exit}' $(ORDERS_CHART)/values.yaml)
-ORDERS_TAG     := $(shell awk '/^image:/ {f=1; next} f && /^  tag:/ {gsub(/"/, "", $$2); print $$2; exit}' gitops/envs/$(IMAGE_ENV)/orders/values.yaml)
+ORDERS_TAG     := $(shell awk '/^imageTag:/ {gsub(/"/, "", $$2); print $$2}' gitops/envs/$(IMAGE_ENV)/orders/config.yaml)
 ORDERS_IMAGE   := $(ORDERS_REPO):$(ORDERS_TAG)
 
 K6_IMAGE       := grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
@@ -203,9 +203,14 @@ lint: ## Run pre-commit hooks (incl. Terraform: fmt, validate, tflint, Checkov) 
 	    -kubernetes-version $${target##*:} -schema-location default -schema-location '$(CRD_SCHEMAS)'; \
 	done
 	helm lint --strict $(ORDERS_CHART)
+	@set -e; for config in gitops/envs/*/orders/config.yaml; do \
+	  grep -qxE 'chartVersion: "[0-9]+\.[0-9]+\.[0-9]+"' $$config && grep -qxE 'imageTag: "sha-[0-9a-f]{7,40}"' $$config || { \
+	    echo "$$config must set chartVersion: \"x.y.z\" and imageTag: \"sha-<commit>\""; exit 1; }; \
+	done
 	@set -e -o pipefail; for values in gitops/envs/*/orders/values*.yaml; do \
 	  dir=$$(dirname $$values); env=$$(basename $$(dirname $$dir)); echo "orders-$$env ($$(basename $$values)):"; \
-	  set -- --values $$dir/values.yaml; \
+	  tag=$$(awk '/^imageTag:/ {gsub(/"/, "", $$2); print $$2}' $$dir/config.yaml); \
+	  set -- --values $$dir/values.yaml --set-string image.tag=$$tag; \
 	  case $$values in *-eks.yaml) set -- "$$@" --values $$values $(ORDERS_EKS_ARGS);; esac; \
 	  helm lint --strict $(ORDERS_CHART) "$$@" --quiet; \
 	  helm template orders $(ORDERS_CHART) --namespace orders-$$env "$$@" | kubeconform -strict -summary \
