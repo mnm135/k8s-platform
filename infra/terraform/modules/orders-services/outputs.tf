@@ -22,3 +22,8 @@ output "event_bus_name" {
   description = "Name of the event bus."
   value       = aws_cloudwatch_event_bus.orders.name
 }
+
+output "database_secret_names" {
+  description = "Secrets of the database users, by user."
+  value       = { for user, secret in aws_secretsmanager_secret.database : user => secret.name }
+}

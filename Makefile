@@ -141,11 +141,11 @@ test-terraform-filters: ## Run the regression tests of the filter for published 
 	.github/scripts/terraform/test.sh
 
 .PHONY: test-terraform
-test-terraform: ## Run the Terraform module tests against a mocked AWS provider (no account needed)
-	@set -e; for module in network eks-cluster ecr environment-dns edge orders-services notifier alerts email; do \
-	  echo ">> modules/$$module"; \
-	  terraform -chdir=infra/terraform/modules/$$module init -backend=false -input=false >/dev/null; \
-	  terraform -chdir=infra/terraform/modules/$$module test; \
+test-terraform: ## Test the Terraform modules and their agreement with gitops against a mocked AWS provider (no account needed)
+	@set -e; for dir in modules/{network,eks-cluster,ecr,environment-dns,edge,orders-services,notifier,alerts,email} envs/dev; do \
+	  echo ">> $$dir"; \
+	  terraform -chdir=infra/terraform/$$dir init -backend=false -input=false >/dev/null; \
+	  terraform -chdir=infra/terraform/$$dir test; \
 	done
 
 .PHONY: aws-up
@@ -197,7 +197,6 @@ lint: ## Run pre-commit hooks (incl. Terraform: fmt, validate, tflint, Checkov) 
 	  grep -qxF "  - $$name" "$$(dirname $$file)/kustomization.yaml" || { \
 	    echo "$$file is not listed in its kustomization.yaml"; exit 1; }; \
 	done
-	infra/terraform/envs/check-gitops-names.sh
 	@set -e -o pipefail; for target in local:1.36.0 eks-dev:1.36.0; do \
 	  echo "gitops/apps/$${target%%:*}:"; \
 	  kubectl kustomize gitops/apps/$${target%%:*} | kubeconform -strict -summary \

@@ -1,5 +1,7 @@
 locals {
   name = "k8s-platform-dev"
+
+  node_ami_release_version = "1.36.8-20261220"
 }
 
 data "aws_vpc" "this" {
@@ -28,7 +30,7 @@ module "eks_cluster" {
   name = local.name
 
   kubernetes_version       = "1.36"
-  node_ami_release_version = "1.36.8-20261220"
+  node_ami_release_version = local.node_ami_release_version
   addon_versions = {
     aws_ebs_csi_driver     = "v1.70.0-eksbuild.1"
     coredns                = "v1.14.7-eksbuild.42"

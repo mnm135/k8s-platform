@@ -1,6 +1,5 @@
 locals {
-  # Unchanged docs/install/iam_policy.json of this controller release. make lint compares the
-  # version with the chart in gitops.
+  # Unchanged docs/install/iam_policy.json of this controller release.
   load_balancer_controller_version = "3.8.0"
 }
 

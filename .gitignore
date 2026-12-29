@@ -14,6 +14,7 @@
 crash.log
 .terraform.lock.hcl.bak
 infra/terraform/modules/**/.terraform.lock.hcl
+infra/terraform/envs/*/.terraform.lock.hcl
 
 # Secrets and local config
 .env

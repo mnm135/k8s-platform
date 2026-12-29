@@ -1,5 +1,7 @@
 locals {
-  name = "k8s-platform-dev"
+  name      = "k8s-platform-dev"
+  namespace = "orders-dev"
+  sender    = "orders@dev.emazik.dev"
 
   notifier_image_tag = "sha-d48fbea"
 }
@@ -31,7 +33,7 @@ module "orders_services" {
 
   name         = local.name
   cluster_name = local.name
-  namespace    = "orders-dev"
+  namespace    = local.namespace
 
   vpc_id                   = data.aws_vpc.this.id
   database_subnet_ids      = sort(data.aws_subnets.isolated.ids)
@@ -58,7 +60,7 @@ module "notifier" {
   event_bus_name = module.orders_services.event_bus_name
   image_uri      = "${var.account_id}.dkr.ecr.${var.region}.amazonaws.com/notifier:${local.notifier_image_tag}"
 
-  sender    = "orders@dev.emazik.dev"
+  sender    = local.sender
   recipient = var.notification_email
 
   send_emails = var.send_emails
