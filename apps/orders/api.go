@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -60,16 +61,24 @@ func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, wake chan<- struct{}) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		var in struct {
-			Item string `json:"item"`
-		}
-		err = json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&in)
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 		if tooLarge := new(http.MaxBytesError); errors.As(err, &tooLarge) {
 			http.Error(w, "body too large", http.StatusRequestEntityTooLarge)
 			return
 		}
-		if err != nil || in.Item == "" {
+		if err != nil {
+			http.Error(w, "cannot read the body", http.StatusBadRequest)
+			return
+		}
+		var in struct {
+			Item string `json:"item"`
+		}
+		if err := json.Unmarshal(body, &in); err != nil || strings.TrimSpace(in.Item) == "" {
 			http.Error(w, `expected JSON body {"item": "..."}`, http.StatusBadRequest)
+			return
+		}
+		if strings.ContainsRune(in.Item, 0) { // PostgreSQL cannot store it in TEXT
+			http.Error(w, "item must not contain the NUL character", http.StatusBadRequest)
 			return
 		}
 		o, replayed, err := storeOrder(r.Context(), db, in.Item, key)

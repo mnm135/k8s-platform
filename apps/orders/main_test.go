@@ -25,6 +25,9 @@ func TestCreateOrderRejectsInvalidBody(t *testing.T) {
 		"not json":   "item=book",
 		"empty item": `{"item": ""}`,
 		"no item":    `{}`,
+		"blank item": `{"item": " \t\n"}`,
+		"NUL":        `{"item": "bo\u0000ok"}`,
+		"two bodies": `{"item": "book"} {"item": "pen"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
@@ -37,11 +40,17 @@ func TestCreateOrderRejectsInvalidBody(t *testing.T) {
 }
 
 func TestCreateOrderRejectsLargeBody(t *testing.T) {
-	body := `{"item": "` + strings.Repeat("a", maxBodyBytes) + `"}`
-	rec := httptest.NewRecorder()
-	newTestMux().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/orders", strings.NewReader(body)))
-	if rec.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusRequestEntityTooLarge)
+	for name, body := range map[string]string{
+		"long item":     `{"item": "` + strings.Repeat("a", maxBodyBytes) + `"}`,
+		"padding after": `{"item": "book"}` + strings.Repeat(" ", maxBodyBytes),
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			newTestMux().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/orders", strings.NewReader(body)))
+			if rec.Code != http.StatusRequestEntityTooLarge {
+				t.Fatalf("status = %d, want %d", rec.Code, http.StatusRequestEntityTooLarge)
+			}
+		})
 	}
 }
 
