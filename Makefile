@@ -22,10 +22,7 @@ LOAD_DURATION  ?= 1m
 LOAD_ENV       ?= prod
 LOAD_HOST      := $(if $(filter prod,$(LOAD_ENV)),orders,orders-$(LOAD_ENV)).platform.localhost
 
-# Placeholders for what the Argo CD cluster Secret provides on EKS.
-ORDERS_EKS_ARGS := --set externalDatabase.host=db.example.com --set externalDatabase.secrets.master=example
 TERRAFORM_TEST_DIRS := $(patsubst %/tests,%,$(wildcard infra/terraform/modules/*/tests)) $(patsubst %/,%,$(sort $(dir $(wildcard infra/terraform/envs/*/*.tftest.hcl))))
-CRD_SCHEMAS := https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
 
 .PHONY: help
 help: ## Show available targets
@@ -187,33 +184,4 @@ lint: ## Run pre-commit hooks (incl. Terraform: fmt, validate, tflint, Checkov) 
 	  command -v $$t >/dev/null || { echo "make lint needs '$$t' on PATH (see README)."; exit 1; }; \
 	done
 	pre-commit run --all-files
-	kubeconform -strict -summary -kubernetes-version 1.36.0 \
-	  -schema-location default -schema-location '$(CRD_SCHEMAS)' \
-	  -ignore-filename-pattern 'values\.yaml$$' -ignore-filename-pattern '^gitops/envs/' \
-	  -ignore-filename-pattern 'kustomization\.yaml$$' \
-	  gitops policies
-	@# A file missing from kustomization.yaml is silently not deployed.
-	@set -e; for file in gitops/apps/*/*.yaml; do \
-	  name=$$(basename $$file); [ "$$name" != kustomization.yaml ] || continue; \
-	  grep -qxF "  - $$name" "$$(dirname $$file)/kustomization.yaml" || { \
-	    echo "$$file is not listed in its kustomization.yaml"; exit 1; }; \
-	done
-	@set -e -o pipefail; for target in local:1.36.0 eks-dev:1.36.0; do \
-	  echo "gitops/apps/$${target%%:*}:"; \
-	  kubectl kustomize gitops/apps/$${target%%:*} | kubeconform -strict -summary \
-	    -kubernetes-version $${target##*:} -schema-location default -schema-location '$(CRD_SCHEMAS)'; \
-	done
-	helm lint --strict $(ORDERS_CHART)
-	@set -e; for config in gitops/envs/*/orders/config.yaml; do \
-	  yq -e '(.chartVersion | test("^[0-9]+\.[0-9]+\.[0-9]+$$")) and (.imageTag | test("^sha-[0-9a-f]{7,40}$$"))' $$config >/dev/null || { \
-	    echo "$$config must set chartVersion: \"x.y.z\" and imageTag: \"sha-<commit>\""; exit 1; }; \
-	done
-	@set -e -o pipefail; for values in gitops/envs/*/orders/values*.yaml; do \
-	  dir=$$(dirname $$values); env=$$(basename $$(dirname $$dir)); echo "orders-$$env ($$(basename $$values)):"; \
-	  tag=$$(yq '.imageTag' $$dir/config.yaml); \
-	  set -- --values $$dir/values.yaml --set-string image.tag=$$tag; \
-	  case $$values in *-eks.yaml) set -- "$$@" --values $$values $(ORDERS_EKS_ARGS);; esac; \
-	  helm lint --strict $(ORDERS_CHART) "$$@" --quiet; \
-	  helm template orders $(ORDERS_CHART) --namespace orders-$$env "$$@" | kubeconform -strict -summary \
-	    -kubernetes-version 1.36.0 -schema-location default -schema-location '$(CRD_SCHEMAS)'; \
-	done
+	gitops/validate.sh
