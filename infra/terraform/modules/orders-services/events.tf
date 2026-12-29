@@ -16,5 +16,5 @@ resource "aws_iam_role_policy" "publish_events" {
     }]
   })
 
-  depends_on = [var.event_routes]
+  depends_on = [var.ready_event_target_ids]
 }

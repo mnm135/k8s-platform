@@ -16,11 +16,6 @@ resource "aws_ecr_repository" "this" {
   }
 }
 
-moved {
-  from = aws_ecr_repository.this
-  to   = aws_ecr_repository.this["orders"]
-}
-
 resource "aws_ecr_lifecycle_policy" "this" {
   for_each = aws_ecr_repository.this
 
@@ -52,11 +47,6 @@ resource "aws_ecr_lifecycle_policy" "this" {
       },
     ]
   })
-}
-
-moved {
-  from = aws_ecr_lifecycle_policy.this
-  to   = aws_ecr_lifecycle_policy.this["orders"]
 }
 
 data "aws_caller_identity" "current" {}

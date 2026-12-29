@@ -116,7 +116,7 @@ variable "alarm_topic_arn" {
   type        = string
 }
 
-variable "event_routes" {
-  description = "Outputs of the modules that consume events. The worker may publish only after they exist."
+variable "ready_event_target_ids" {
+  description = "EventBridge targets that are ready to receive events. The worker may publish only after they exist."
   type        = list(string)
 }

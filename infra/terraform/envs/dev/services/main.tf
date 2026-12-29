@@ -48,7 +48,7 @@ module "orders_services" {
 
   password_versions = { migrator = 1, app = 1 }
 
-  event_routes = [module.notifier.event_route]
+  ready_event_target_ids = [module.notifier.ready_event_target_id]
 
   alarm_topic_arn = data.aws_sns_topic.alerts.arn
 }

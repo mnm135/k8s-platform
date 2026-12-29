@@ -1,21 +1,18 @@
 locals {
   aws_made_policies = {
     managed_account_security = {
-      id          = "p-8e9qbscv"
       name        = "ManagedAccountSecurityControlPolicy"
       description = "ManagedAccountSecurityControlPolicy"
       type        = "SERVICE_CONTROL_POLICY"
       file        = "aws-managed-account-security.json"
     }
     region_restriction = {
-      id          = "p-f6tcuu4q"
       name        = "AdvancedModeRegionRestrictionSecurityControlPolicy"
       description = "AdvancedModeRegionRestrictionSecurityControlPolicy"
       type        = "SERVICE_CONTROL_POLICY"
       file        = "aws-region-restriction.json"
     }
     data_perimeter = {
-      id          = "p-02pojfy3fo"
       name        = "ManagedAccountResourceControlPolicy"
       description = "ManagedAccountResourceControlPolicy"
       type        = "RESOURCE_CONTROL_POLICY"
