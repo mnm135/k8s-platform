@@ -117,46 +117,8 @@ resource "aws_iam_role" "apply" {
 }
 
 resource "aws_iam_role_policy_attachment" "apply_admin" {
-  #checkov:skip=CKV_AWS_274:The account's stacks create IAM roles, EKS, VPC and more; narrowing comes in week 12 (IAM Access Analyzer). Only jobs of the account's GitHub environment can assume the role.
+  #checkov:skip=CKV_AWS_274:The account's stacks create IAM roles, EKS, VPC and more; narrowing comes later (IAM Access Analyzer). Only jobs of the account's GitHub environment can assume the role.
 
   role       = aws_iam_role.apply.name
   policy_arn = "arn:${local.partition}:iam::aws:policy/AdministratorAccess"
-}
-
-data "aws_iam_policy_document" "apply_state" {
-  statement {
-    sid       = "ListOwnStatePrefix"
-    actions   = ["s3:ListBucket"]
-    resources = [var.state_bucket_arn]
-
-    condition {
-      test     = "StringLike"
-      variable = "s3:prefix"
-      values   = ["${local.state_prefix}*"]
-    }
-  }
-
-  statement {
-    sid       = "ReadWriteOwnState"
-    actions   = ["s3:GetObject", "s3:PutObject"]
-    resources = [local.state_objects]
-  }
-
-  statement {
-    sid       = "DeleteOwnLockFiles"
-    actions   = ["s3:DeleteObject"]
-    resources = ["${var.state_bucket_arn}/${local.state_prefix}*.tflock"]
-  }
-
-  statement {
-    sid       = "UseStateKey"
-    actions   = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey"]
-    resources = [var.state_kms_key_arn]
-  }
-}
-
-resource "aws_iam_role_policy" "apply_state" {
-  name   = "terraform-state"
-  role   = aws_iam_role.apply.id
-  policy = data.aws_iam_policy_document.apply_state.json
 }

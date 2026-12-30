@@ -1,3 +1,28 @@
+locals {
+  state_object_statements = merge([
+    for env, ci in local.workloads_ci : {
+      "ReadState${title(env)}" = {
+        account_root = ci.account_root
+        actions      = ["s3:GetObject"]
+        objects      = "${ci.prefix}*"
+        roles        = concat([ci.plan_role, ci.apply_role], ci.operator_roles)
+      }
+      "WriteLockFiles${title(env)}" = {
+        account_root = ci.account_root
+        actions      = ["s3:PutObject", "s3:DeleteObject"]
+        objects      = "${ci.prefix}*.tflock"
+        roles        = concat([ci.plan_role, ci.apply_role], ci.operator_roles)
+      }
+      "WriteState${title(env)}" = {
+        account_root = ci.account_root
+        actions      = ["s3:PutObject"]
+        objects      = "${ci.prefix}*"
+        roles        = concat([ci.apply_role], ci.operator_roles)
+      }
+    }
+  ]...)
+}
+
 resource "aws_s3_bucket_policy" "state" {
   bucket = aws_s3_bucket.state.id
   policy = data.aws_iam_policy_document.state_bucket.json
@@ -86,12 +111,12 @@ data "aws_iam_policy_document" "state_bucket" {
   }
 
   dynamic "statement" {
-    for_each = local.workloads_ci
+    for_each = local.state_object_statements
 
     content {
-      sid       = "ReadState${title(statement.key)}"
-      actions   = ["s3:GetObject"]
-      resources = ["${aws_s3_bucket.state.arn}/${statement.value.prefix}*"]
+      sid       = statement.key
+      actions   = statement.value.actions
+      resources = ["${aws_s3_bucket.state.arn}/${statement.value.objects}"]
 
       principals {
         type        = "AWS"
@@ -101,49 +126,7 @@ data "aws_iam_policy_document" "state_bucket" {
       condition {
         test     = "ArnLike"
         variable = "aws:PrincipalArn"
-        values   = concat([statement.value.plan_role, statement.value.apply_role], statement.value.operator_roles)
-      }
-    }
-  }
-
-  dynamic "statement" {
-    for_each = local.workloads_ci
-
-    content {
-      sid       = "WriteLockFiles${title(statement.key)}"
-      actions   = ["s3:PutObject", "s3:DeleteObject"]
-      resources = ["${aws_s3_bucket.state.arn}/${statement.value.prefix}*.tflock"]
-
-      principals {
-        type        = "AWS"
-        identifiers = [statement.value.account_root]
-      }
-
-      condition {
-        test     = "ArnLike"
-        variable = "aws:PrincipalArn"
-        values   = concat([statement.value.plan_role, statement.value.apply_role], statement.value.operator_roles)
-      }
-    }
-  }
-
-  dynamic "statement" {
-    for_each = local.workloads_ci
-
-    content {
-      sid       = "WriteState${title(statement.key)}"
-      actions   = ["s3:PutObject"]
-      resources = ["${aws_s3_bucket.state.arn}/${statement.value.prefix}*"]
-
-      principals {
-        type        = "AWS"
-        identifiers = [statement.value.account_root]
-      }
-
-      condition {
-        test     = "ArnLike"
-        variable = "aws:PrincipalArn"
-        values   = concat([statement.value.apply_role], statement.value.operator_roles)
+        values   = statement.value.roles
       }
     }
   }
