@@ -32,11 +32,8 @@ provider "aws" {
 }
 
 locals {
-  workloads_account_ids = {
-    dev  = aws_organizations_account.workloads["dev"].id
-    prod = var.workloads_prod_account_id
-  }
-  workloads_role_name = terraform.applying ? "OrganizationAccountAccessRole" : "terraform-foundation-read"
+  workloads_account_ids = { for env, account in aws_organizations_account.workloads : env => account.id }
+  workloads_role_name   = terraform.applying ? "OrganizationAccountAccessRole" : "terraform-foundation-read"
 }
 
 provider "aws" {

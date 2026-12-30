@@ -10,5 +10,5 @@ output "workloads_ou_id" {
 
 output "workloads_account_ids" {
   description = "Account ID of each workloads account (redacted in CI logs)."
-  value       = { for env, account in aws_organizations_account.workloads : env => account.id }
+  value       = local.workloads_account_ids
 }

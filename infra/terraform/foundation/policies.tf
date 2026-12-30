@@ -1,22 +1,19 @@
 locals {
   aws_made_policies = {
     managed_account_security = {
-      name        = "ManagedAccountSecurityControlPolicy"
-      description = "ManagedAccountSecurityControlPolicy"
-      type        = "SERVICE_CONTROL_POLICY"
-      file        = "aws-managed-account-security.json"
+      name = "ManagedAccountSecurityControlPolicy"
+      type = "SERVICE_CONTROL_POLICY"
+      file = "aws-managed-account-security.json"
     }
     region_restriction = {
-      name        = "AdvancedModeRegionRestrictionSecurityControlPolicy"
-      description = "AdvancedModeRegionRestrictionSecurityControlPolicy"
-      type        = "SERVICE_CONTROL_POLICY"
-      file        = "aws-region-restriction.json"
+      name = "AdvancedModeRegionRestrictionSecurityControlPolicy"
+      type = "SERVICE_CONTROL_POLICY"
+      file = "aws-region-restriction.json"
     }
     data_perimeter = {
-      name        = "ManagedAccountResourceControlPolicy"
-      description = "ManagedAccountResourceControlPolicy"
-      type        = "RESOURCE_CONTROL_POLICY"
-      file        = "aws-managed-account-data-perimeter.json"
+      name = "ManagedAccountResourceControlPolicy"
+      type = "RESOURCE_CONTROL_POLICY"
+      file = "aws-managed-account-data-perimeter.json"
     }
   }
 }
@@ -25,7 +22,7 @@ resource "aws_organizations_policy" "aws_made" {
   for_each = local.aws_made_policies
 
   name        = each.value.name
-  description = each.value.description
+  description = each.value.name
   type        = each.value.type
   content     = jsonencode(jsondecode(file("${path.module}/policies/imported/${each.value.file}")))
 

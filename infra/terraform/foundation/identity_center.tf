@@ -37,8 +37,7 @@ locals {
   workload_permission_sets   = [for name, set in local.permission_sets : name if set.scope == "workloads"]
 
   workload_accounts = {
-    workloads-dev  = aws_organizations_account.workloads["dev"].id
-    workloads-prod = aws_organizations_account.workloads["prod"].id
+    for env, id in local.workloads_account_ids : "workloads-${env}" => id
   }
 
   group_assignments = {
@@ -122,5 +121,5 @@ resource "aws_ssoadmin_account_assignment" "management_admins" {
   principal_id   = each.value.user_id
 
   target_type = "AWS_ACCOUNT"
-  target_id   = data.aws_organizations_organization.current.master_account_id
+  target_id   = aws_organizations_organization.this.master_account_id
 }

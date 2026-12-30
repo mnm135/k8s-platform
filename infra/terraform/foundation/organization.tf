@@ -1,5 +1,3 @@
-data "aws_organizations_organization" "current" {}
-
 resource "aws_organizations_organization" "this" {
   feature_set = "ALL"
 
@@ -26,13 +24,6 @@ resource "aws_organizations_organization" "this" {
 
 locals {
   root_id = aws_organizations_organization.this.roots[0].id
-
-  prod_account = one([
-    for account in data.aws_organizations_organization.current.accounts :
-    account if account.id == var.workloads_prod_account_id
-  ])
-
-  prod_account_names = ["aws-k8s-platform", "workloads-prod"]
 }
 
 resource "aws_iam_organizations_features" "this" {
@@ -61,18 +52,5 @@ resource "aws_organizations_account" "workloads" {
   lifecycle {
     prevent_destroy = true
     ignore_changes  = [email, role_name, iam_user_access_to_billing]
-
-    precondition {
-      condition     = each.key != "prod" || local.prod_account != null
-      error_message = "workloads_prod_account_id is not an account of this organisation."
-    }
-    precondition {
-      condition     = each.key != "prod" || var.workloads_prod_account_id != data.aws_organizations_organization.current.master_account_id
-      error_message = "workloads_prod_account_id is the management account."
-    }
-    precondition {
-      condition     = each.key != "prod" || contains(local.prod_account_names, try(local.prod_account.name, ""))
-      error_message = "workloads_prod_account_id points to an account with an unexpected name (expected aws-k8s-platform or workloads-prod)."
-    }
   }
 }
