@@ -22,7 +22,7 @@ spec:
     - Ingress
   ingress:
     - from:
-        {{- range $np.gateway.cidrs }}
+        {{- range $np.gatewayCIDRs }}
         - ipBlock: { cidr: {{ . }} }
         {{- else }}
         - namespaceSelector:
@@ -67,7 +67,7 @@ spec:
   egress:
     - to:
         {{- if .Values.externalDatabase.enabled }}
-        {{- range $np.database.cidrs }}
+        {{- range $np.databaseCIDRs }}
         - ipBlock: { cidr: {{ . }} }
         {{- end }}
         {{- else }}
@@ -98,10 +98,10 @@ spec:
     - Egress
   egress:
     {{- if eq .Values.queue.driver "sqs" }}
+    # HTTPS to any IPv4 address, because SQS and EventBridge use public endpoints without
+    # fixed addresses.
     - to:
-        {{- range $np.sqs.cidrs }}
-        - ipBlock: { cidr: {{ . }} }
-        {{- end }}
+        - ipBlock: { cidr: 0.0.0.0/0 }
       ports:
         - { protocol: TCP, port: 443 }
     # The EKS Pod Identity agent on the node, which hands out the credentials.

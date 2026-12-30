@@ -1,7 +1,7 @@
 {{- define "orders.labels" -}}
 app.kubernetes.io/name: orders
 app.kubernetes.io/instance: {{ .Release.Name }}
-app.kubernetes.io/version: {{ regexReplaceAll "[^A-Za-z0-9_.-]" (.Values.image.tag | toString) "-" | trunc 63 | trimAll "-_." | quote }}
+app.kubernetes.io/version: {{ .Values.image.tag | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
 {{- end }}
@@ -49,10 +49,15 @@ capabilities: { drop: [ALL] }
 {{- end }}
 
 {{- define "orders.validate" -}}
+{{- $driver := .Values.queue.driver }}
+{{- if not (has $driver (list "nats" "sqs")) }}
+  {{- fail "queue.driver must be nats or sqs" }}
+{{- end }}
+{{- if and .Values.eventBus (ne $driver "sqs") }}
+  {{- fail "eventBus needs queue.driver sqs" }}
+{{- end }}
 {{- /* A policy rule with an empty list of addresses would allow every address. */}}
-{{- $np := .Values.networkPolicy }}
-{{- if and .Values.externalDatabase.enabled (not $np.database.cidrs) }}{{ fail "networkPolicy.database.cidrs is required" }}{{ end }}
-{{- if and (eq .Values.queue.driver "sqs") (not $np.sqs.cidrs) }}{{ fail "networkPolicy.sqs.cidrs is required" }}{{ end }}
-{{- if not (has .Values.queue.driver (list "nats" "sqs")) }}{{ fail "queue.driver must be nats or sqs" }}{{ end }}
-{{- if and .Values.events.bus (ne .Values.queue.driver "sqs") }}{{ fail "events.bus needs queue.driver sqs" }}{{ end }}
+{{- if and .Values.externalDatabase.enabled (not .Values.networkPolicy.databaseCIDRs) }}
+  {{- fail "networkPolicy.databaseCIDRs is required" }}
+{{- end }}
 {{- end }}

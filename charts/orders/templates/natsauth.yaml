@@ -1,11 +1,10 @@
-{{- with .Values.nats.auth }}
-{{- if eq $.Values.queue.driver "nats" }}
+{{- if eq .Values.queue.driver "nats" }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: {{ $.Release.Name }}-nats
+  name: {{ .Release.Name }}-nats
   labels:
-    {{- include "orders.labels" $ | nindent 4 }}
+    {{- include "orders.labels" . | nindent 4 }}
   annotations:
     argocd.argoproj.io/sync-wave: "-2"
 automountServiceAccountToken: false
@@ -13,9 +12,9 @@ automountServiceAccountToken: false
 apiVersion: external-secrets.io/v1
 kind: SecretStore
 metadata:
-  name: {{ $.Release.Name }}-nats
+  name: {{ .Release.Name }}-nats
   labels:
-    {{- include "orders.labels" $ | nindent 4 }}
+    {{- include "orders.labels" . | nindent 4 }}
   annotations:
     argocd.argoproj.io/sync-wave: "-2"
 spec:
@@ -30,25 +29,24 @@ spec:
           key: ca.crt
       auth:
         serviceAccount:
-          name: {{ $.Release.Name }}-nats
+          name: {{ .Release.Name }}-nats
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
-  name: {{ $.Release.Name }}-nats
+  name: {{ .Release.Name }}-nats
   labels:
-    {{- include "orders.labels" $ | nindent 4 }}
+    {{- include "orders.labels" . | nindent 4 }}
   annotations:
     argocd.argoproj.io/sync-wave: "-1"
 spec:
-  refreshInterval: {{ .refreshInterval }}
+  refreshInterval: 1h
   secretStoreRef:
     kind: SecretStore
-    name: {{ $.Release.Name }}-nats
+    name: {{ .Release.Name }}-nats
   target:
-    name: {{ $.Release.Name }}-nats
+    name: {{ .Release.Name }}-nats
   dataFrom:
     - extract:
-        key: nats-{{ $.Release.Namespace }}
-{{- end }}
+        key: nats-{{ .Release.Namespace }}
 {{- end }}

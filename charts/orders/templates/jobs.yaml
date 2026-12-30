@@ -15,8 +15,8 @@ metadata:
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
     argocd.argoproj.io/sync-wave: {{ ternary "-2" "-1" (eq $mode "roles") | quote }}
 spec:
-  backoffLimit: {{ $.Values.migrations.backoffLimit }}
-  activeDeadlineSeconds: {{ $.Values.migrations.activeDeadlineSeconds }}
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
   template:
     metadata:
       labels:
@@ -29,7 +29,6 @@ spec:
       containers:
         - name: {{ $mode }}
           image: {{ include "orders.image" $ | quote }}
-          imagePullPolicy: {{ $.Values.image.pullPolicy }}
           env:
             - name: MODE
               value: {{ $mode }}

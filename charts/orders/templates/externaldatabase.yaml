@@ -4,7 +4,8 @@ Without "auth" the SecretStore uses the IAM role of the External Secrets control
 {{- with .Values.externalDatabase }}
 {{- if .enabled }}
 {{- $db := . }}
-{{- $ca := printf "files/rds-ca-%s.pem" (required "aws.region is required" $.Values.aws.region) }}
+{{- $region := required "awsRegion is required" $.Values.awsRegion }}
+{{- $ca := printf "files/rds-ca-%s.pem" $region }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -29,7 +30,7 @@ spec:
   provider:
     aws:
       service: SecretsManager
-      region: {{ required "aws.region is required" $.Values.aws.region }}
+      region: {{ $region }}
 {{- range $user := list "master" "migrator" "app" }}
 ---
 apiVersion: external-secrets.io/v1
@@ -41,7 +42,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "-3"
 spec:
-  refreshInterval: {{ $db.refreshInterval }}
+  refreshInterval: 1m
   secretStoreRef:
     kind: SecretStore
     name: {{ include "orders.dbName" $ }}

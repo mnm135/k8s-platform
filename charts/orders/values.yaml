@@ -1,23 +1,13 @@
 image:
   repository: ghcr.io/mnm135/k8s-platform/orders
   tag: ""
-  pullPolicy: IfNotPresent
 
 queue:
   driver: nats # or sqs
-  sqs:
-    name: ""
+  sqsName: ""
 
-events:
-  bus: ""
-
-aws:
-  region: ""
-
-nats:
-  url: nats://nats.nats.svc:4222
-  auth:
-    refreshInterval: 1h
+eventBus: ""
+awsRegion: ""
 
 api:
   # Used only when autoscaling is disabled.
@@ -34,7 +24,6 @@ api:
 worker:
   # Used only when autoscaling is disabled.
   replicas: 2
-  workDuration: 2s
   autoscaling:
     enabled: true
     minReplicas: 0
@@ -43,14 +32,11 @@ worker:
     lagThreshold: 5
     pollingInterval: 10
     cooldownPeriod: 120
-    natsMonitoringEndpoint: nats.nats.svc:8222
   resources:
     requests: { cpu: 20m, memory: 32Mi }
     limits: { memory: 128Mi }
 
 migrations:
-  activeDeadlineSeconds: 300
-  backoffLimit: 0
   resources:
     requests: { cpu: 20m, memory: 32Mi }
     limits: { memory: 128Mi }
@@ -61,23 +47,17 @@ monitoring:
 
 # Exceptions to the namespace default deny (policies/network/baseline).
 networkPolicy:
-  gateway:
-    # Set for a load balancer outside the cluster, instead of the Envoy pods.
-    cidrs: []
-  # With the sqs driver, also for EventBridge. They have no fixed addresses.
-  sqs:
-    cidrs: ["0.0.0.0/0"]
+  # Set for a load balancer outside the cluster, instead of the Envoy pods.
+  gatewayCIDRs: []
   # With externalDatabase.
-  database:
-    cidrs: []
+  databaseCIDRs: []
 
 # A PostgreSQL server outside the cluster, instead of CloudNativePG. Its passwords come from
 # AWS Secrets Manager: JSON with "username" and "password". Its certificate is checked against
-# files/rds-ca-<aws.region>.pem.
+# files/rds-ca-<awsRegion>.pem.
 externalDatabase:
   enabled: false
   host: ""
-  refreshInterval: 1m
   secrets:
     master: ""
     migrator: ""

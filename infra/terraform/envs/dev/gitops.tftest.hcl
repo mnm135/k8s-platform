@@ -79,12 +79,12 @@ run "network" {
   }
 
   assert {
-    condition     = tolist(var.orders.networkPolicy.database.cidrs) == module.network.isolated_subnet_cidrs
+    condition     = tolist(var.orders.networkPolicy.databaseCIDRs) == module.network.isolated_subnet_cidrs
     error_message = "The database ranges in gitops/envs/dev/orders/values-eks.yaml must be the isolated subnets."
   }
 
   assert {
-    condition     = tolist(var.orders.networkPolicy.gateway.cidrs) == module.network.load_balancer_subnet_cidrs
+    condition     = tolist(var.orders.networkPolicy.gatewayCIDRs) == module.network.load_balancer_subnet_cidrs
     error_message = "The gateway ranges in gitops/envs/dev/orders/values-eks.yaml must be the load balancer subnets."
   }
 
@@ -160,12 +160,12 @@ run "services" {
   }
 
   assert {
-    condition     = var.orders.queue.sqs.name == module.orders_services.queue_name
+    condition     = var.orders.queue.sqsName == module.orders_services.queue_name
     error_message = "gitops/envs/dev/orders/values-eks.yaml must name the queue."
   }
 
   assert {
-    condition     = var.orders.events.bus == module.orders_services.event_bus_name
+    condition     = var.orders.eventBus == module.orders_services.event_bus_name
     error_message = "gitops/envs/dev/orders/values-eks.yaml must name the event bus."
   }
 
@@ -175,7 +175,7 @@ run "services" {
   }
 
   assert {
-    condition     = replace(var.orders_app.destination.namespace, "{{ .metadata.labels.env }}", "dev") == local.namespace
+    condition     = var.orders_app.destination.namespace == local.namespace
     error_message = "The Pod Identity associations must be in the namespace of gitops/apps/eks-dev/orders.yaml."
   }
 

@@ -12,7 +12,7 @@ metadata:
     {{- include "orders.labels" $ | nindent 4 }}
     app.kubernetes.io/component: {{ $component }}
 spec:
-  {{- /* With an autoscaler (HPA for the API, KEDA for the worker)  */}}
+  {{- /* The autoscaler (HPA for the API, KEDA for the worker) owns the replica count. */}}
   {{- if not $cfg.autoscaling.enabled }}
   replicas: {{ $cfg.replicas }}
   {{- end }}
@@ -46,7 +46,6 @@ spec:
       containers:
         - name: orders
           image: {{ include "orders.image" $ | quote }}
-          imagePullPolicy: {{ $.Values.image.pullPolicy }}
           env:
             - name: MODE
               value: {{ $component }}
@@ -54,12 +53,12 @@ spec:
               value: {{ $.Values.queue.driver }}
             {{- if eq $.Values.queue.driver "sqs" }}
             - name: SQS_QUEUE
-              value: {{ required "queue.sqs.name is required" $.Values.queue.sqs.name }}
+              value: {{ required "queue.sqsName is required" $.Values.queue.sqsName }}
             - name: AWS_REGION
-              value: {{ required "aws.region is required" $.Values.aws.region }}
+              value: {{ required "awsRegion is required" $.Values.awsRegion }}
             {{- else }}
             - name: NATS_URL
-              value: {{ $.Values.nats.url }}
+              value: nats://nats.nats.svc:4222
             - name: NATS_STREAM
               value: {{ $.Release.Namespace }}
             - name: NATS_USER
@@ -75,13 +74,9 @@ spec:
             {{- end }}
             - name: DATABASE_URL_FILE
               value: /etc/orders/database/uri
-            {{- if eq $component "worker" }}
-            - name: WORK_DURATION
-              value: {{ $cfg.workDuration | quote }}
-            {{- with $.Values.events.bus }}
+            {{- if and (eq $component "worker") $.Values.eventBus }}
             - name: EVENT_BUS
-              value: {{ . | quote }}
-            {{- end }}
+              value: {{ $.Values.eventBus | quote }}
             {{- end }}
           volumeMounts:
             - { name: database, mountPath: /etc/orders/database, readOnly: true }

@@ -20,12 +20,12 @@ spec:
               repoURL: https://github.com/mnm135/k8s-platform.git
               revision: main
               files:
-                - path: "gitops/envs/{{ .metadata.labels.env }}/orders/config.yaml"
+                - path: gitops/envs/dev/orders/config.yaml
   template:
     metadata:
-      name: orders-{{ .metadata.labels.env }}
+      name: orders-dev
       labels:
-        env: "{{ .metadata.labels.env }}"
+        env: dev
       finalizers:
         - resources-finalizer.argocd.argoproj.io
     spec:
@@ -37,8 +37,8 @@ spec:
           helm:
             releaseName: orders
             valueFiles:
-              - $values/gitops/envs/{{ .metadata.labels.env }}/orders/values.yaml
-              - $values/gitops/envs/{{ .metadata.labels.env }}/orders/values-eks.yaml
+              - $values/gitops/envs/dev/orders/values.yaml
+              - $values/gitops/envs/dev/orders/values-eks.yaml
             valuesObject:
               image:
                 repository: "{{ .metadata.annotations.ecr_registry }}/orders"
@@ -52,7 +52,7 @@ spec:
           ref: values
       destination:
         server: "{{ .server }}"
-        namespace: orders-{{ .metadata.labels.env }}
+        namespace: orders-dev
       syncPolicy:
         automated:
           prune: true

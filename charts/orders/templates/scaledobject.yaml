@@ -22,15 +22,15 @@ spec:
     {{- if eq $.Values.queue.driver "sqs" }}
     - type: aws-sqs-queue
       metadata:
-        queueURL: {{ $.Values.queue.sqs.name }}
-        awsRegion: {{ $.Values.aws.region }}
+        queueURL: {{ $.Values.queue.sqsName }}
+        awsRegion: {{ $.Values.awsRegion }}
         queueLength: {{ .lagThreshold | quote }}
       authenticationRef:
         name: {{ $.Release.Name }}-worker
     {{- else }}
     - type: nats-jetstream
       metadata:
-        natsServerMonitoringEndpoint: {{ .natsMonitoringEndpoint | quote }}
+        natsServerMonitoringEndpoint: "nats.nats.svc:8222"
         account: {{ $.Release.Namespace | quote }}
         stream: {{ $.Release.Namespace }}
         consumer: worker

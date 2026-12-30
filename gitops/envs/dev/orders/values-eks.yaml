@@ -1,13 +1,9 @@
 queue:
   driver: sqs
-  sqs:
-    name: k8s-platform-dev-orders
+  sqsName: k8s-platform-dev-orders
 
-events:
-  bus: k8s-platform-dev-orders
-
-aws:
-  region: eu-north-1
+eventBus: k8s-platform-dev-orders
+awsRegion: eu-north-1
 
 externalDatabase:
   enabled: true
@@ -16,10 +12,8 @@ externalDatabase:
     app: k8s-platform-dev/orders/app
 
 networkPolicy:
-  gateway:
-    cidrs: [10.10.104.0/24, 10.10.105.0/24]
-  database:
-    cidrs: [10.10.100.0/24, 10.10.101.0/24]
+  gatewayCIDRs: [10.10.104.0/24, 10.10.105.0/24]
+  databaseCIDRs: [10.10.100.0/24, 10.10.101.0/24]
 
 monitoring:
   enabled: false

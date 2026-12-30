@@ -1,4 +1,4 @@
-# Argo CD manages its own installation. `make up` installs the same chart version
+# Argo CD manages its own installation. The bootstrap script reads the chart version from this file.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
