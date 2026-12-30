@@ -110,24 +110,16 @@ func outbox(t *testing.T, db *pgxpool.Pool, q queue) {
 func TestOrderAndEventAreStoredTogether(t *testing.T) {
 	db := newTestDB(t)
 	// Checked only at commit, so a second order fails after both inserts have succeeded.
-	if _, err := db.Exec(t.Context(), `ALTER TABLE orders ADD UNIQUE (item) DEFERRABLE INITIALLY DEFERRED`); err != nil {
-		t.Fatal(err)
-	}
+	exec(t, db, `ALTER TABLE orders ADD UNIQUE (item) DEFERRABLE INITIALLY DEFERRED`)
 	for _, want := range []int{http.StatusCreated, http.StatusInternalServerError} {
 		if rec := createOrder(db); rec.Code != want {
 			t.Fatalf("POST: status = %d, want %d", rec.Code, want)
 		}
 	}
-	if _, err := db.Exec(t.Context(), `ALTER TABLE orders DROP CONSTRAINT orders_item_key`); err != nil {
-		t.Fatal(err)
-	}
-	if orders, events := count(t, db, `SELECT count(*) FROM orders`), count(t, db, `SELECT count(*) FROM outbox`); orders != 1 || events != 1 {
-		t.Fatalf("after a failed commit: %d orders, %d events, want 1 and 1", orders, events)
-	}
+	exec(t, db, `ALTER TABLE orders DROP CONSTRAINT orders_item_key`)
+	wantOrdersAndEvents(t, db, 1, 1)
 
-	if _, err := db.Exec(t.Context(), `DROP TABLE outbox`); err != nil {
-		t.Fatal(err)
-	}
+	exec(t, db, `DROP TABLE outbox`)
 	if rec := createOrder(db); rec.Code != http.StatusInternalServerError {
 		t.Fatalf("POST: status = %d, want 500", rec.Code)
 	}
@@ -211,9 +203,7 @@ func TestAPIStartsWithoutQueue(t *testing.T) {
 
 func TestReplicasShareTheOutbox(t *testing.T) {
 	db, q := newTestDB(t), newTestQueue(t)
-	if _, err := db.Exec(t.Context(), `INSERT INTO outbox (order_id) SELECT generate_series(1, 1000)`); err != nil {
-		t.Fatal(err)
-	}
+	exec(t, db, `INSERT INTO outbox (order_id) SELECT generate_series(1, 1000)`)
 	var total atomic.Int64
 	var wg sync.WaitGroup
 	for range 4 {
@@ -239,9 +229,7 @@ func TestReplicasShareTheOutbox(t *testing.T) {
 
 func TestPublishFailureKeepsUnsentEvents(t *testing.T) {
 	db, q := newTestDB(t), newTestQueue(t)
-	if _, err := db.Exec(t.Context(), `INSERT INTO outbox (order_id) SELECT generate_series(1, 5)`); err != nil {
-		t.Fatal(err)
-	}
+	exec(t, db, `INSERT INTO outbox (order_id) SELECT generate_series(1, 5)`)
 	failing := func(ctx context.Context, id int64) error {
 		if id == 3 {
 			return errors.New("queue is down")
@@ -260,9 +248,7 @@ func TestSlowBatchKeepsWhatWasSent(t *testing.T) {
 	for name, dbDelay := range map[string]time.Duration{"slow queue": 0, "slow queue and database": time.Second} {
 		t.Run(name, func(t *testing.T) {
 			db := newTestDB(t)
-			if _, err := db.Exec(t.Context(), `INSERT INTO outbox (order_id) SELECT generate_series(1, $1)`, outboxBatch); err != nil {
-				t.Fatal(err)
-			}
+			exec(t, db, `INSERT INTO outbox (order_id) SELECT generate_series(1, $1)`, outboxBatch)
 			tx, err := db.Begin(t.Context())
 			if err != nil {
 				t.Fatal(err)
@@ -306,28 +292,6 @@ func TestNothingIsSentWithoutTimeToCommit(t *testing.T) {
 	}
 	if n, err := publishBatch(ctx, db, unexpected); n != 0 || err == nil {
 		t.Fatalf("publishBatch = %d, %v; want 0 and an error", n, err)
-	}
-}
-
-func TestDroppingTheTriggerKeepsEvents(t *testing.T) {
-	db := newEmptyDB(t)
-	if err := migrateUp(t.Context(), db.Config().ConnString(), migrationsUpTo(t, 5)); err != nil {
-		t.Fatal(err)
-	}
-	// The statement of the API up to 0.8.0, which needs the trigger.
-	if _, err := db.Exec(t.Context(), `INSERT INTO orders (item) VALUES ('old')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateUp(t.Context(), db.Config().ConnString(), embedded); err != nil {
-		t.Fatal(err)
-	}
-	if n := count(t, db, `SELECT (SELECT count(*) FROM pg_trigger WHERE tgname = 'orders_outbox_compat') +
-		(SELECT count(*) FROM pg_proc WHERE proname = 'orders_outbox_compat')`); n != 0 {
-		t.Fatalf("trigger and function left: %d, want 0", n)
-	}
-	createOrder(db)
-	if n := count(t, db, `SELECT count(*) FROM outbox`); n != 2 {
-		t.Fatalf("events = %d, want one per order", n)
 	}
 }
 

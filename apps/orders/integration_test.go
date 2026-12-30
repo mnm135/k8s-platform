@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
@@ -97,22 +96,27 @@ func newTestDB(t *testing.T) *pgxpool.Pool {
 
 func newEmptyDB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	ctx := t.Context()
+	server := "postgres://postgres:" + password + "@" + postgresAddr + "/"
 	name := fmt.Sprintf("test_%d", testID.Add(1))
-	admin, err := pgx.Connect(ctx, "postgres://postgres:"+password+"@"+postgresAddr+"/postgres")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = admin.Close(ctx) }()
-	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name); err != nil {
-		t.Fatal(err)
-	}
-	db, err := pgxpool.New(ctx, "postgres://postgres:"+password+"@"+postgresAddr+"/"+name)
+	exec(t, pool(t, server+"postgres"), "CREATE DATABASE "+name)
+	return pool(t, server+name)
+}
+
+func pool(t *testing.T, url string) *pgxpool.Pool {
+	t.Helper()
+	db, err := pgxpool.New(t.Context(), url)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
 	return db
+}
+
+func exec(t *testing.T, db *pgxpool.Pool, sql string, args ...any) {
+	t.Helper()
+	if _, err := db.Exec(t.Context(), sql, args...); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
 }
 
 func connectQueue(t *testing.T, url, stream string) *natsQueue {
@@ -200,6 +204,14 @@ func orderStatus(t *testing.T, db *pgxpool.Pool, id int64) string {
 	return status
 }
 
+func wantOrdersAndEvents(t *testing.T, db *pgxpool.Pool, wantOrders, wantEvents int) {
+	t.Helper()
+	orders, events := count(t, db, `SELECT count(*) FROM orders`), count(t, db, `SELECT count(*) FROM outbox`)
+	if orders != wantOrders || events != wantEvents {
+		t.Fatalf("%d orders, %d events, want %d and %d", orders, events, wantOrders, wantEvents)
+	}
+}
+
 func TestQueueSetupIsSafeInConcurrentReplicas(t *testing.T) {
 	// The stream does not exist yet, and every replica has its own connection.
 	stream := fmt.Sprintf("test-%d", testID.Add(1))
@@ -229,13 +241,11 @@ func TestListReportsErrorDuringExecution(t *testing.T) {
 	}
 
 	// The view accepts the query and fails only when it returns the rows.
-	if _, err := db.Exec(t.Context(), `
+	exec(t, db, `
 		INSERT INTO orders (item) VALUES ('book');
 		ALTER TABLE orders RENAME TO orders_table;
 		CREATE FUNCTION broken() RETURNS text LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'broken'; END $$;
-		CREATE VIEW orders AS SELECT id, broken() AS item, status, created_at FROM orders_table`); err != nil {
-		t.Fatal(err)
-	}
+		CREATE VIEW orders AS SELECT id, broken() AS item, status, created_at FROM orders_table`)
 	if rec := list(); rec.Code != http.StatusInternalServerError {
 		t.Errorf("failed query: status %d, body %q, want 500", rec.Code, rec.Body)
 	}

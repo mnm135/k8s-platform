@@ -28,7 +28,7 @@ type fakeMessage struct {
 type fakeSQS struct {
 	mu       sync.Mutex
 	messages map[string]*fakeMessage
-	dlq      []string
+	dead     int
 	nextID   int
 	down     bool
 }
@@ -59,7 +59,7 @@ func (f *fakeSQS) setDown(down bool) {
 func (f *fakeSQS) counts() (queued, dead int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return len(f.messages), len(f.dlq)
+	return len(f.messages), f.dead
 }
 
 func (f *fakeSQS) GetQueueUrl(_ context.Context, in *sqs.GetQueueUrlInput, _ ...func(*sqs.Options)) (*sqs.GetQueueUrlOutput, error) {
@@ -107,7 +107,7 @@ func (f *fakeSQS) take(visibility time.Duration) (*types.Message, error) {
 			continue
 		}
 		if m.receives == maxReceiveCount {
-			f.dlq = append(f.dlq, m.body)
+			f.dead++
 			delete(f.messages, id)
 			continue
 		}

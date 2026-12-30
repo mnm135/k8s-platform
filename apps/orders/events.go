@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -73,9 +72,6 @@ func eventBridgePublisher(api eventBridgeAPI, bus string) publisher {
 		// A rejected event is not an error of the call. An event for a bus that does not exist is
 		// not even counted here (ADR 0039).
 		if out.FailedEntryCount > 0 {
-			if len(out.Entries) == 0 {
-				return errors.New("put event: rejected")
-			}
 			e := out.Entries[0]
 			return fmt.Errorf("put event: %s: %s", aws.ToString(e.ErrorCode), aws.ToString(e.ErrorMessage))
 		}

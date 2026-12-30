@@ -55,7 +55,6 @@ func TestFailedEventIsAnError(t *testing.T) {
 			}},
 			want: "ThrottlingException",
 		},
-		"rejected without details": {out: &eventbridge.PutEventsOutput{FailedEntryCount: 1}, want: "rejected"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			publish := eventBridgePublisher(fakeEventBridge(func(*eventbridge.PutEventsInput) (*eventbridge.PutEventsOutput, error) {

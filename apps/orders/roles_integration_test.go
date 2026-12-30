@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const masterUser = "test_master"
@@ -63,23 +62,6 @@ func newRoleSetup(t *testing.T) roleSetup {
 	// CloudNativePG does the same; a new database otherwise lets everyone connect.
 	exec(t, admin, `REVOKE CONNECT ON DATABASE `+s.database+` FROM PUBLIC`)
 	return s
-}
-
-func pool(t *testing.T, url string) *pgxpool.Pool {
-	t.Helper()
-	db, err := pgxpool.New(t.Context(), url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	return db
-}
-
-func exec(t *testing.T, db *pgxpool.Pool, sql string) {
-	t.Helper()
-	if _, err := db.Exec(t.Context(), sql); err != nil {
-		t.Fatalf("%s: %v", sql, err)
-	}
 }
 
 func sqlState(err error) string {

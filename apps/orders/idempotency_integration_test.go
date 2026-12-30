@@ -8,8 +8,6 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func createdOrder(t *testing.T, rec *httptest.ResponseRecorder, replayed bool) order {
@@ -25,14 +23,6 @@ func createdOrder(t *testing.T, rec *httptest.ResponseRecorder, replayed bool) o
 		t.Fatal(err)
 	}
 	return o
-}
-
-func wantOrdersAndEvents(t *testing.T, db *pgxpool.Pool, wantOrders, wantEvents int) {
-	t.Helper()
-	orders, events := count(t, db, `SELECT count(*) FROM orders`), count(t, db, `SELECT count(*) FROM outbox`)
-	if orders != wantOrders || events != wantEvents {
-		t.Fatalf("%d orders, %d events, want %d and %d", orders, events, wantOrders, wantEvents)
-	}
 }
 
 func TestRepeatedKeyReturnsTheSameOrder(t *testing.T) {
@@ -99,15 +89,11 @@ func TestConcurrentRequestsWithOneKeyMakeOneOrder(t *testing.T) {
 
 func TestKeyOfFailedRequestCanBeUsedAgain(t *testing.T) {
 	db := newTestDB(t)
-	if _, err := db.Exec(t.Context(), `ALTER TABLE outbox RENAME TO outbox_broken`); err != nil {
-		t.Fatal(err)
-	}
+	exec(t, db, `ALTER TABLE outbox RENAME TO outbox_broken`)
 	if rec := postOrder(db, "book", "k1"); rec.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
 	}
-	if _, err := db.Exec(t.Context(), `ALTER TABLE outbox_broken RENAME TO outbox`); err != nil {
-		t.Fatal(err)
-	}
+	exec(t, db, `ALTER TABLE outbox_broken RENAME TO outbox`)
 	createdOrder(t, postOrder(db, "book", "k1"), false)
 	wantOrdersAndEvents(t, db, 1, 1)
 }

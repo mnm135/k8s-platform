@@ -35,7 +35,7 @@ type sqsAPI interface {
 type sqsQueue struct {
 	api       sqsAPI
 	name      string
-	url       atomic.Pointer[string]
+	url       string
 	connected atomic.Bool
 }
 
@@ -58,7 +58,7 @@ func (q *sqsQueue) Setup(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	q.url.Store(out.QueueUrl)
+	q.url = aws.ToString(out.QueueUrl)
 	q.connected.Store(true)
 	return nil
 }
@@ -68,13 +68,13 @@ func (q *sqsQueue) Connected() bool { return q.connected.Load() }
 
 func (q *sqsQueue) Publish(ctx context.Context, orderID int64) error {
 	_, err := q.api.SendMessage(ctx, &sqs.SendMessageInput{
-		QueueUrl: q.url.Load(), MessageBody: aws.String(strconv.FormatInt(orderID, 10)),
+		QueueUrl: &q.url, MessageBody: aws.String(strconv.FormatInt(orderID, 10)),
 	})
 	return err
 }
 
 func (q *sqsQueue) Consume(ctx context.Context, h handler) (*subscription, error) {
-	if q.url.Load() == nil {
+	if q.url == "" {
 		return nil, errors.New("sqs: Consume before Setup")
 	}
 	// A message in progress is finished after SIGTERM; only the wait for the next one is cancelled.
@@ -115,7 +115,7 @@ func (q *sqsQueue) receive(ctx context.Context) ([]types.Message, error) {
 	ctx, cancel := context.WithTimeout(ctx, sqsWait+sqsCallTime)
 	defer cancel()
 	out, err := q.api.ReceiveMessage(ctx, &sqs.ReceiveMessageInput{
-		QueueUrl: q.url.Load(), MaxNumberOfMessages: 1,
+		QueueUrl: &q.url, MaxNumberOfMessages: 1,
 		WaitTimeSeconds: seconds(sqsWait), VisibilityTimeout: seconds(sqsVisibility),
 		MessageSystemAttributeNames: []types.MessageSystemAttributeName{
 			types.MessageSystemAttributeNameApproximateReceiveCount,
@@ -144,7 +144,7 @@ func (q *sqsQueue) handle(ctx context.Context, m types.Message, h handler) {
 	ctx, cancel := context.WithTimeout(ctx, sqsCallTime)
 	defer cancel()
 	if _, err := q.api.DeleteMessage(ctx, &sqs.DeleteMessageInput{
-		QueueUrl: q.url.Load(), ReceiptHandle: m.ReceiptHandle,
+		QueueUrl: &q.url, ReceiptHandle: m.ReceiptHandle,
 	}); err != nil {
 		slog.Warn("sqs delete failed, will be redelivered", "id", id, "err", err)
 	}
@@ -154,7 +154,7 @@ func (q *sqsQueue) retryAfter(ctx context.Context, m types.Message, delay time.D
 	ctx, cancel := context.WithTimeout(ctx, sqsCallTime)
 	defer cancel()
 	if _, err := q.api.ChangeMessageVisibility(ctx, &sqs.ChangeMessageVisibilityInput{
-		QueueUrl: q.url.Load(), ReceiptHandle: m.ReceiptHandle, VisibilityTimeout: seconds(delay),
+		QueueUrl: &q.url, ReceiptHandle: m.ReceiptHandle, VisibilityTimeout: seconds(delay),
 	}); err != nil {
 		slog.Warn("sqs change visibility failed, redelivered after the visibility timeout", "id", id, "err", err)
 	}
