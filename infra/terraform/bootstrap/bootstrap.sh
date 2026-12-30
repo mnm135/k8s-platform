@@ -5,14 +5,11 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 : "${TF_VAR_account_id:?Set TF_VAR_account_id to the management account ID}"
-region="eu-north-1"
-first_run="${FIRST_RUN:-false}"
-
 bucket="k8s-platform-tfstate-${TF_VAR_account_id}"
 override="backend_override.tf"
 trap 'rm -f "$override"' EXIT
 
-# A wrong profile would otherwise show up only as a failed bucket lookup.
+# A wrong profile would otherwise show up only as a failed terraform init.
 caller=$(aws sts get-caller-identity --query Account --output text) || {
   echo "No valid AWS session (aws login / AWS_PROFILE?)." >&2
   exit 1
@@ -22,32 +19,16 @@ if [ "$caller" != "$TF_VAR_account_id" ]; then
   exit 1
 fi
 
-set +e
-head_output=$(aws s3api head-bucket --bucket "$bucket" --region "$region" 2>&1)
-head_code=$?
-set -e
-
-if [ "$first_run" != "true" ]; then
-  if [ "$head_code" -ne 0 ]; then
-    echo "Cannot reach the state bucket ${bucket}:" >&2
-    echo "$head_output" >&2
-    echo "For the very first run (no bucket yet) set FIRST_RUN=true." >&2
-    exit 1
-  fi
-  echo ">> State bucket exists, using the S3 backend."
-
+if [ "${FIRST_RUN:-false}" != "true" ]; then
   terraform init -input=false -reconfigure -backend-config="bucket=${bucket}"
   terraform apply
   exit 0
 fi
 
-if [ "$head_code" -eq 0 ]; then
+# list-buckets returns an empty result for a missing bucket, so any AWS error stops the script.
+existing=$(aws s3api list-buckets --query "Buckets[?Name=='${bucket}'].Name" --output text)
+if [ -n "$existing" ]; then
   echo "FIRST_RUN=true, but the state bucket ${bucket} already exists. Run without FIRST_RUN." >&2
-  exit 1
-fi
-if ! grep -q -E '\(404\)|Not Found' <<<"$head_output"; then
-  echo "FIRST_RUN=true, but the bucket lookup failed for another reason than 'not found':" >&2
-  echo "$head_output" >&2
   exit 1
 fi
 

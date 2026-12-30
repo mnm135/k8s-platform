@@ -62,7 +62,6 @@
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["digest"],
       "groupName": "github actions (moved tags)",
-      "automerge": false,
       "prBodyNotes": [
         "The tag of a pinned action now points to another commit. Compare both commits in the action's repository before merging."
       ]
@@ -108,7 +107,6 @@
       "description": "Platform charts reach every environment on the cluster in one sync: one pull request per chart, never merged automatically",
       "matchManagers": ["argocd"],
       "addLabels": ["platform"],
-      "automerge": false,
       "prBodyNotes": [
         "This chart is shared by all environments on the cluster. Read the chart's upgrade notes (CRDs, renamed values) before merging, and check the Application in Argo CD after the sync."
       ]
@@ -127,14 +125,12 @@
     {
       "description": "Terraform: CLI version, providers with their lock files and the tflint AWS ruleset in one pull request, reviewed with a plan",
       "matchManagers": ["terraform", "terraform-version", "tflint-plugin"],
-      "groupName": "terraform",
-      "automerge": false
+      "groupName": "terraform"
     },
     {
-      "description": "Major updates are never merged automatically",
+      "description": "Label major updates",
       "matchUpdateTypes": ["major"],
-      "addLabels": ["major"],
-      "automerge": false
+      "addLabels": ["major"]
     }
   ]
 }

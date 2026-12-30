@@ -11,16 +11,16 @@ REQUIRED_TOOLS := docker kind kubectl helm yq
 ORDERS_CHART   := charts/orders
 ORDERS_SRC     := apps/orders
 NOTIFIER_SRC   := apps/notifier
-# Same toolchain as the build stage of apps/orders/Dockerfile; used when Go is not installed.
+# Same toolchain as the build stage of apps/orders/Dockerfile.
 GO_IMAGE       := golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa
-GO_CACHE_VOLUME := k8s-platform-go-cache
+GO_RUN         := docker run --rm -v "$(CURDIR)/$(ORDERS_SRC):/src" -w /src -e CGO_ENABLED=0 \
+                  -v k8s-platform-go-cache:/go -e GOCACHE=/go/build-cache
 IMAGE_ENV      ?= dev
 
 K6_IMAGE       := grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
 LOAD_RATE      ?= 20
 LOAD_DURATION  ?= 1m
 LOAD_ENV       ?= prod
-LOAD_HOST      := $(if $(filter prod,$(LOAD_ENV)),orders,orders-$(LOAD_ENV)).platform.localhost
 
 TERRAFORM_TESTS     := $(wildcard infra/terraform/modules/*/tests/*.tftest.hcl infra/terraform/envs/*/*.tftest.hcl)
 TERRAFORM_TEST_DIRS := $(patsubst %/tests/,%,$(sort $(dir $(TERRAFORM_TESTS))))
@@ -82,11 +82,12 @@ ca-cert: ## Export the local CA certificate to .local/ca.crt (to trust *.platfor
 
 .PHONY: load
 load: ca-cert ## Run the k6 load test against the orders API (LOAD_ENV=prod LOAD_RATE=20 LOAD_DURATION=1m)
-	@node_ip=$$(docker inspect -f '{{(index .NetworkSettings.Networks "kind").IPAddress}}' $(CLUSTER_NAME)-control-plane); \
+	@set -e; host=$$(yq -e '.route.hostname' gitops/envs/$(LOAD_ENV)/orders/values.yaml); \
+	node_ip=$$(docker inspect -f '{{(index .NetworkSettings.Networks "kind").IPAddress}}' $(CLUSTER_NAME)-control-plane); \
 	docker run --rm --network kind \
 	  -v "$(CURDIR)/tests/load:/scripts:ro" -v "$(CURDIR)/.local/ca.crt:/etc/k6/ca.crt:ro" \
 	  -e SSL_CERT_FILE=/etc/k6/ca.crt -e GATEWAY_ADDR=$$node_ip:30443 \
-	  -e BASE_URL=https://$(LOAD_HOST) -e RATE=$(LOAD_RATE) -e DURATION=$(LOAD_DURATION) \
+	  -e BASE_URL=https://$$host -e RATE=$(LOAD_RATE) -e DURATION=$(LOAD_DURATION) \
 	  $(K6_IMAGE) run /scripts/orders.js
 
 .PHONY: argocd-password
@@ -107,26 +108,15 @@ status: ## Show cluster nodes and pods in all namespaces
 	$(KUBECTL) get pods -A
 
 .PHONY: test
-test: ## Run the Go unit tests of the orders app (in a container if Go is not installed)
-	@if command -v go >/dev/null 2>&1; then \
-	  cd $(ORDERS_SRC) && go test -count=1 -cover ./...; \
-	else \
-	  docker run --rm -v "$(CURDIR)/$(ORDERS_SRC):/src" -w /src -e CGO_ENABLED=0 \
-	    $(GO_IMAGE) go test -count=1 -cover ./...; \
-	fi
+test: ## Run the Go unit tests of the orders app in a container
+	$(GO_RUN) $(GO_IMAGE) go test -count=1 -cover ./...
 
 .PHONY: test-integration
 test-integration: ## Run all Go tests of the orders app against PostgreSQL and NATS in throwaway containers
-	@if command -v go >/dev/null 2>&1; then \
-	  cd $(ORDERS_SRC) && go test -tags=integration -count=1 -cover ./...; \
-	else \
-	  docker run --rm -v "$(CURDIR)/$(ORDERS_SRC):/src" -w /src -e CGO_ENABLED=0 \
-	    -v $(GO_CACHE_VOLUME):/go -e GOCACHE=/go/build-cache \
-	    -v /var/run/docker.sock:/var/run/docker.sock \
-	    --add-host host.docker.internal:host-gateway \
-	    -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal \
-	    $(GO_IMAGE) go test -tags=integration -count=1 -cover ./...; \
-	fi
+	$(GO_RUN) -v /var/run/docker.sock:/var/run/docker.sock \
+	  --add-host host.docker.internal:host-gateway \
+	  -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal \
+	  $(GO_IMAGE) go test -tags=integration -count=1 -cover ./...
 
 .PHONY: test-notifier
 test-notifier: ## Lint and test the notifier Lambda inside its base image, then build it and check that it loads
