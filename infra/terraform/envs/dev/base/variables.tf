@@ -1,17 +1,6 @@
 variable "account_id" {
   description = "AWS account this stack may run against (workloads-dev). Set TF_VAR_account_id; not committed."
   type        = string
-
-  validation {
-    condition     = can(regex("^[0-9]{12}$", var.account_id))
-    error_message = "account_id must be a 12-digit AWS account ID."
-  }
-}
-
-variable "github_oidc_subject_prefix" {
-  description = "Start of the OIDC sub claim of this repository's workflows (immutable form, same value as in the bootstrap stack)."
-  type        = string
-  default     = "repo:mnm135@14141117/k8s-platform@1488690542"
 }
 
 variable "alert_email" {
