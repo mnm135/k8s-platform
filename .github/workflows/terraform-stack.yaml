@@ -102,7 +102,7 @@ jobs:
           code=0
           terraform plan -no-color -lock-timeout=5m -detailed-exitcode -out="$PLAN_FILE" >plan.raw 2>&1 || code=$?
           # plan.raw stays on the runner and leaves it only encrypted (see below).
-          bash "$SANITIZE" plan <plan.raw >plan.public.txt
+          bash "$SANITIZE" <plan.raw >plan.public.txt
           cat plan.public.txt
           case "$code" in
             0) changes=false; summary="No changes." ;;
@@ -254,29 +254,15 @@ jobs:
       - name: terraform apply
         id: apply
         run: |
-          # apply.raw stays on the runner and leaves it only encrypted (see below);
-          # the log shows the allowed progress lines as they come.
-          # tee -p keeps writing apply.raw when the filter stops reading: without it
-          # a failed filter would end tee and then terraform itself with SIGPIPE, in
-          # the middle of an apply.
-          set +e
-          terraform apply -no-color -lock-timeout=5m "$PLAN_FILE" 2>&1 \
-            | tee -p apply.raw \
-            | bash "$SANITIZE" apply
-          statuses=("${PIPESTATUS[@]}")
-          set -e
-          tf_code=${statuses[0]} tee_code=${statuses[1]} filter_code=${statuses[2]}
-          echo "exitcode=${tf_code}" >>"$GITHUB_OUTPUT"
-          if [ "$tf_code" -ne 0 ]; then
-            echo "::error::terraform apply failed (exit code ${tf_code}); the full log is the encrypted artifact apply-log-${ARTIFACT}."
+          # apply.raw stays on the runner and leaves it only encrypted (see below).
+          code=0
+          terraform apply -no-color -lock-timeout=5m "$PLAN_FILE" >apply.raw 2>&1 || code=$?
+          if [ "$code" -ne 0 ]; then
+            echo "::error::terraform apply failed (exit code ${code}); the full log is the encrypted artifact apply-log-${ARTIFACT}."
           fi
-          if [ "$tee_code" -ne 0 ] || [ "$filter_code" -ne 0 ]; then
-            # Terraform may have applied everything; only the log handling failed.
-            echo "::error::Capturing (tee ${tee_code}) or filtering (${filter_code}) the apply output failed; terraform exited with ${tf_code}. Check the state with a new plan before running the apply again."
-            exit 1
-          fi
+          exit "$code"
       - name: Encrypt the full apply log
-        if: ${{ !cancelled() && steps.apply.outputs.exitcode != '' }}
+        if: ${{ always() && steps.apply.outcome != 'skipped' }}
         env:
           TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
         run: |
@@ -284,7 +270,7 @@ jobs:
             --symmetric --cipher-algo AES256 --output apply.log.gpg apply.raw <<<"$TF_PLAN_PASSPHRASE"
           rm apply.raw
       - name: Upload the full apply log
-        if: ${{ !cancelled() && steps.apply.outputs.exitcode != '' }}
+        if: ${{ always() && steps.apply.outcome != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: apply-log-${{ env.ARTIFACT }}
@@ -292,6 +278,3 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           overwrite: true
-      - name: Fail if the apply failed
-        if: steps.apply.outputs.exitcode != '0'
-        run: exit 1
