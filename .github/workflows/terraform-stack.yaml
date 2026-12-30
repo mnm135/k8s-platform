@@ -47,7 +47,7 @@ jobs:
       contents: read
       id-token: write
       pull-requests: write
-    defaults:
+    defaults: &terraform_defaults
       run:
         shell: bash
         working-directory: infra/terraform/${{ inputs.stack }}
@@ -99,10 +99,8 @@ jobs:
       - name: terraform plan
         id: plan
         run: |
-          set +e
-          terraform plan -no-color -lock-timeout=5m -detailed-exitcode -out="$PLAN_FILE" >plan.raw 2>&1
-          code=$?
-          set -e
+          code=0
+          terraform plan -no-color -lock-timeout=5m -detailed-exitcode -out="$PLAN_FILE" >plan.raw 2>&1 || code=$?
           # plan.raw stays on the runner and leaves it only encrypted (see below).
           bash "$SANITIZE" plan <plan.raw >plan.public.txt
           cat plan.public.txt
@@ -217,10 +215,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    defaults:
-      run:
-        shell: bash
-        working-directory: infra/terraform/${{ inputs.stack }}
+    defaults: *terraform_defaults
     env:
       TF_VAR_account_id: ${{ secrets.AWS_ACCOUNT_ID }}
       STATE_ACCOUNT_ID: ${{ secrets.STATE_ACCOUNT_ID || secrets.AWS_ACCOUNT_ID }}

@@ -183,7 +183,7 @@ jobs:
   publish:
     name: publish
     needs: [go, manifests, secrets, image]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: &publish_on_main github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     permissions:
       contents: read
       packages: write
@@ -200,7 +200,7 @@ jobs:
   publish-notifier:
     name: publish notifier
     needs: [notifier, manifests, secrets]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: *publish_on_main
     permissions:
       contents: read
       packages: write
@@ -219,7 +219,7 @@ jobs:
   publish-chart:
     name: publish chart (GHCR)
     needs: [go, manifests, secrets, image]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: *publish_on_main
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -259,18 +259,14 @@ jobs:
         if: steps.exists.outputs.published == 'false'
         run: |
           helm package "$CHART_DIR" --destination dist
-          attempts=3
-          for attempt in $(seq 1 "$attempts"); do
+          for delay in 0 15 30; do
+            sleep "$delay"
             if helm push dist/orders-*.tgz "$CHART_REPO"; then
               exit 0
             fi
-            if [ "$attempt" -lt "$attempts" ]; then
-              delay=$((attempt * 15))
-              echo "::warning::helm push failed (attempt ${attempt}/${attempts}), retrying in ${delay}s."
-              sleep "$delay"
-            fi
+            echo "::warning::helm push failed."
           done
-          echo "::error::helm push failed after ${attempts} attempts."
+          echo "::error::helm push failed after 3 attempts."
           exit 1
 
   bump-dev:
