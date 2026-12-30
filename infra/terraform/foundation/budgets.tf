@@ -1,7 +1,7 @@
 resource "aws_budgets_budget" "monthly" {
   name         = "My Monthly Cost Budget"
   budget_type  = "COST"
-  limit_amount = format("%.1f", var.monthly_budget_usd)
+  limit_amount = "20.0"
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
 

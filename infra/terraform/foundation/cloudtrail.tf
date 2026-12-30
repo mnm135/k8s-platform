@@ -64,7 +64,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "trail" {
     filter {}
 
     expiration {
-      days = var.trail_retention_days
+      days = 365
     }
 
     noncurrent_version_expiration {

@@ -4,6 +4,8 @@ data "aws_kms_alias" "state" {
 
 locals {
   state_bucket_arn = "arn:aws:s3:::k8s-platform-tfstate-${var.account_id}"
+
+  github_oidc_subject_prefix = "repo:mnm135@14141117/k8s-platform@1488690542"
 }
 
 module "baseline_dev" {
@@ -14,8 +16,7 @@ module "baseline_dev" {
   }
 
   env                        = "dev"
-  github_oidc_subject_prefix = var.github_oidc_subject_prefix
-  apply_environment          = "aws-dev"
+  github_oidc_subject_prefix = local.github_oidc_subject_prefix
   state_bucket_arn           = local.state_bucket_arn
   state_kms_key_arn          = data.aws_kms_alias.state.target_key_arn
 }
@@ -28,8 +29,7 @@ module "baseline_prod" {
   }
 
   env                        = "prod"
-  github_oidc_subject_prefix = var.github_oidc_subject_prefix
-  apply_environment          = "aws-prod"
+  github_oidc_subject_prefix = local.github_oidc_subject_prefix
   state_bucket_arn           = local.state_bucket_arn
   state_kms_key_arn          = data.aws_kms_alias.state.target_key_arn
 }

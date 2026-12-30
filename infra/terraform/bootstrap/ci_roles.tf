@@ -6,10 +6,10 @@ resource "aws_iam_openid_connect_provider" "github" {
 locals {
   github_subjects = {
     plan = [
-      "${var.github_oidc_subject_prefix}:pull_request",
-      "${var.github_oidc_subject_prefix}:ref:refs/heads/main",
+      "${local.github_oidc_subject_prefix}:pull_request",
+      "${local.github_oidc_subject_prefix}:ref:refs/heads/main",
     ]
-    apply = ["${var.github_oidc_subject_prefix}:environment:${var.github_apply_environment}"]
+    apply = ["${local.github_oidc_subject_prefix}:environment:${local.github_apply_environment}"]
   }
 }
 
@@ -135,7 +135,7 @@ resource "aws_iam_role_policy" "terraform_plan_workloads_read" {
 
 resource "aws_iam_role" "terraform_apply" {
   name                 = "github-terraform-apply"
-  description          = "GitHub Actions: terraform apply (environment ${var.github_apply_environment})"
+  description          = "GitHub Actions: terraform apply (environment ${local.github_apply_environment})"
   assume_role_policy   = data.aws_iam_policy_document.github_trust["apply"].json
   max_session_duration = 3600
 }

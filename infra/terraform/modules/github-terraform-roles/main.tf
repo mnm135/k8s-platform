@@ -18,7 +18,7 @@ locals {
       "${var.github_oidc_subject_prefix}:pull_request",
       "${var.github_oidc_subject_prefix}:ref:refs/heads/main",
     ]
-    apply = ["${var.github_oidc_subject_prefix}:environment:${var.apply_environment}"]
+    apply = ["${var.github_oidc_subject_prefix}:environment:aws-${var.env}"]
   }
 }
 
@@ -111,7 +111,7 @@ resource "aws_iam_role_policy" "plan_state" {
 
 resource "aws_iam_role" "apply" {
   name                 = "github-terraform-apply"
-  description          = "GitHub Actions: terraform apply for envs/${var.env} (environment ${var.apply_environment})"
+  description          = "GitHub Actions: terraform apply for envs/${var.env} (environment aws-${var.env})"
   assume_role_policy   = data.aws_iam_policy_document.github_trust["apply"].json
   max_session_duration = 3600
 }

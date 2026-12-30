@@ -7,6 +7,10 @@ locals {
   github_oidc_host  = "token.actions.githubusercontent.com"
   partition         = data.aws_partition.current.partition
 
+  # Immutable GitHub OIDC subject prefix, including owner and repository IDs.
+  github_oidc_subject_prefix = "repo:mnm135@14141117/k8s-platform@1488690542"
+  github_apply_environment   = "aws-foundation"
+
   foundation_state_prefix = "foundation/"
 
   workloads_accounts = {
@@ -22,7 +26,7 @@ locals {
       apply_role   = "arn:${local.partition}:iam::${id}:role/github-terraform-apply"
       prefix       = "envs/${env}/"
 
-      operator_roles = contains(var.local_apply_envs, env) ? [
+      operator_roles = env == "dev" ? [
         "arn:${local.partition}:iam::${id}:role/aws-reserved/sso.amazonaws.com/*AWSReservedSSO_PlatformAdministrator_*"
       ] : []
     }

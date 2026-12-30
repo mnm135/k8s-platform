@@ -1,5 +1,5 @@
 variable "env" {
-  description = "Environment of the account (dev or prod). Picks the state prefix envs/<env>/."
+  description = "Environment of the account (dev or prod). Picks the state prefix envs/<env>/ and the GitHub Actions environment aws-<env> of the apply role."
   type        = string
 
   validation {
@@ -16,11 +16,6 @@ variable "github_oidc_subject_prefix" {
     condition     = can(regex("^repo:[^/]+@[0-9]+/[^/]+@[0-9]+$", var.github_oidc_subject_prefix))
     error_message = "Use the immutable form repo:<owner>@<owner-id>/<repo>@<repo-id>."
   }
-}
-
-variable "apply_environment" {
-  description = "GitHub Actions environment whose jobs may assume the apply role."
-  type        = string
 }
 
 variable "state_bucket_arn" {

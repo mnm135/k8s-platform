@@ -57,7 +57,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "state" {
     filter {}
 
     noncurrent_version_expiration {
-      noncurrent_days           = var.state_noncurrent_days
+      noncurrent_days           = 90
       newer_noncurrent_versions = 10
     }
 

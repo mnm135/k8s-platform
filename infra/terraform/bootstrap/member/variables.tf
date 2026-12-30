@@ -11,11 +11,6 @@ variable "env" {
 variable "account_id" {
   description = "Workloads account this stack may run against. Set by bootstrap-member.sh; not committed."
   type        = string
-
-  validation {
-    condition     = can(regex("^[0-9]{12}$", var.account_id))
-    error_message = "account_id must be a 12-digit AWS account ID."
-  }
 }
 
 variable "management_account_id" {
