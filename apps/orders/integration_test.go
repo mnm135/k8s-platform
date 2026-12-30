@@ -136,22 +136,13 @@ func newTestQueue(t *testing.T) *natsQueue {
 	return q
 }
 
-func consume(t *testing.T, q queue, h handler) subscription {
+func consume(t *testing.T, q queue, h handler) *subscription {
 	t.Helper()
 	sub, err := q.Consume(t.Context(), h)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return sub
-}
-
-func stop(t *testing.T, sub subscription) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := sub.Stop(ctx); err != nil {
-		t.Fatalf("stop: %v", err)
-	}
 }
 
 func eventually(t *testing.T, what string, ok func() bool) {

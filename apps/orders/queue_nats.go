@@ -68,7 +68,7 @@ func (q *natsQueue) Publish(ctx context.Context, orderID int64) error {
 	return err
 }
 
-func (q *natsQueue) Consume(ctx context.Context, h handler) (subscription, error) {
+func (q *natsQueue) Consume(ctx context.Context, h handler) (*subscription, error) {
 	cons, err := q.js.Consumer(ctx, q.stream, consumerName)
 	if err != nil {
 		return nil, err
@@ -96,7 +96,7 @@ func (q *natsQueue) Consume(ctx context.Context, h handler) (subscription, error
 	if err != nil {
 		return nil, err
 	}
-	return natsSubscription{cc}, nil
+	return &subscription{stop: cc.Drain, done: cc.Closed()}, nil
 }
 
 func (q *natsQueue) Close() {
@@ -105,19 +105,6 @@ func (q *natsQueue) Close() {
 		slog.Warn("nats flush failed", "err", err)
 	}
 	q.nc.Close()
-}
-
-type natsSubscription struct{ cc jetstream.ConsumeContext }
-
-func (s natsSubscription) Stop(ctx context.Context) error {
-	closed := s.cc.Closed()
-	s.cc.Drain()
-	select {
-	case <-closed:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
 }
 
 // nakDelay has no delivery limit on purpose: NATS has no dead-letter queue, so a limit would

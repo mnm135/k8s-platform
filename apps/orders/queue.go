@@ -21,7 +21,7 @@ type queue interface {
 	Connected() bool
 	Publish(ctx context.Context, orderID int64) error
 	// Consume handles one message at a time until the subscription is stopped.
-	Consume(ctx context.Context, h handler) (subscription, error)
+	Consume(ctx context.Context, h handler) (*subscription, error)
 	Close()
 }
 
@@ -38,9 +38,21 @@ func newQueue(ctx context.Context) (queue, error) {
 
 type handler func(ctx context.Context, orderID int64) error
 
-type subscription interface {
-	// Stop takes no new messages and waits for the one in progress, up to the ctx deadline.
-	Stop(ctx context.Context) error
+// subscription is work in the background: a queue consumer or the outbox publisher.
+type subscription struct {
+	stop func()
+	done <-chan struct{} // closed when the work in progress is finished
+}
+
+// Stop takes no new work and waits for the one in progress, up to the ctx deadline.
+func (s *subscription) Stop(ctx context.Context) error {
+	s.stop()
+	select {
+	case <-s.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // backoff doubles from 1 s up to maxBackoff with every delivery.

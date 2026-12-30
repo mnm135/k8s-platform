@@ -24,38 +24,29 @@ const (
 // outboxPublisher moves events from the outbox table to the queue. It runs in every API
 // replica: the worker is scaled to zero when the queue is empty.
 type outboxPublisher struct {
-	db     *pgxpool.Pool
-	q      queue
-	wake   chan struct{}
-	cancel context.CancelFunc
-	done   chan struct{}
+	db   *pgxpool.Pool
+	q    queue
+	wake chan struct{}
 
 	queueReady bool // used only by the goroutine of run
 }
 
 type outboxEvent struct{ ID, OrderID int64 }
 
-func startOutbox(ctx context.Context, db *pgxpool.Pool, q queue, wake chan struct{}) *outboxPublisher {
+// startOutbox returns a subscription whose Stop waits for the batch in progress. Events left in
+// the table are published by another replica or after the next start.
+func startOutbox(ctx context.Context, db *pgxpool.Pool, q queue, wake chan struct{}) *subscription {
 	ctx, cancel := context.WithCancel(ctx)
-	p := &outboxPublisher{db: db, q: q, wake: wake, cancel: cancel, done: make(chan struct{})}
-	go p.run(ctx)
-	return p
-}
-
-// Stop waits for the batch in progress. Events left in the table are published by another
-// replica or after the next start.
-func (p *outboxPublisher) Stop(ctx context.Context) error {
-	p.cancel()
-	select {
-	case <-p.done:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	p := &outboxPublisher{db: db, q: q, wake: wake}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		p.run(ctx)
+	}()
+	return &subscription{stop: cancel, done: done}
 }
 
 func (p *outboxPublisher) run(ctx context.Context) {
-	defer close(p.done)
 	poll := time.NewTicker(outboxPoll)
 	defer poll.Stop()
 

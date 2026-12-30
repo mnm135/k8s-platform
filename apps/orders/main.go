@@ -103,7 +103,7 @@ func serve(ctx context.Context, mode string) error {
 	}()
 	slog.Info("listening", "mode", mode, "addr", srv.Addr)
 
-	var sub subscription
+	var sub *subscription
 	if waitForDependencies(ctx, db, q, mode) {
 		if mode == "api" {
 			sub = startOutbox(ctx, db, q, wake)
@@ -145,7 +145,7 @@ func waitForDependencies(ctx context.Context, db *pgxpool.Pool, q queue, mode st
 
 // shutdown waits for requests and for the messages in progress, so that serve closes the
 // database and queue connections only when nothing uses them any more.
-func shutdown(srv *http.Server, sub subscription) {
+func shutdown(srv *http.Server, sub *subscription) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if sub != nil {

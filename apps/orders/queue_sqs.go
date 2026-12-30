@@ -73,16 +73,16 @@ func (q *sqsQueue) Publish(ctx context.Context, orderID int64) error {
 	return err
 }
 
-func (q *sqsQueue) Consume(ctx context.Context, h handler) (subscription, error) {
+func (q *sqsQueue) Consume(ctx context.Context, h handler) (*subscription, error) {
 	if q.url.Load() == nil {
 		return nil, errors.New("sqs: Consume before Setup")
 	}
 	// A message in progress is finished after SIGTERM; only the wait for the next one is cancelled.
 	ctx = context.WithoutCancel(ctx)
 	poll, cancel := context.WithCancel(ctx)
-	s := sqsSubscription{cancel: cancel, done: make(chan struct{})}
+	done := make(chan struct{})
 	go func() {
-		defer close(s.done)
+		defer close(done)
 		for poll.Err() == nil {
 			msgs, err := q.receive(poll)
 			if poll.Err() != nil && err != nil {
@@ -106,7 +106,7 @@ func (q *sqsQueue) Consume(ctx context.Context, h handler) (subscription, error)
 			}
 		}
 	}()
-	return s, nil
+	return &subscription{stop: cancel, done: done}, nil
 }
 
 // receive takes one message at a time: its visibility timeout starts now, so a message
@@ -171,18 +171,3 @@ func receiveCount(m types.Message) uint64 {
 }
 
 func seconds(d time.Duration) int32 { return int32(d / time.Second) }
-
-type sqsSubscription struct {
-	cancel context.CancelFunc
-	done   chan struct{}
-}
-
-func (s sqsSubscription) Stop(ctx context.Context) error {
-	s.cancel()
-	select {
-	case <-s.done:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}

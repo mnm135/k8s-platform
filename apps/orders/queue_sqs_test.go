@@ -135,7 +135,7 @@ func (f *fakeSQS) ChangeMessageVisibility(_ context.Context, in *sqs.ChangeMessa
 	return &sqs.ChangeMessageVisibilityOutput{}, nil
 }
 
-func startSQS(t *testing.T, api *fakeSQS, h handler) (*sqsQueue, subscription) {
+func startSQS(t *testing.T, api *fakeSQS, h handler) (*sqsQueue, *subscription) {
 	t.Helper()
 	q := &sqsQueue{api: api, name: "orders"}
 	if err := q.Setup(t.Context()); err != nil {
@@ -146,15 +146,6 @@ func startSQS(t *testing.T, api *fakeSQS, h handler) (*sqsQueue, subscription) {
 		t.Fatal(err)
 	}
 	return q, sub
-}
-
-func stopSQS(t *testing.T, sub subscription) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	if err := sub.Stop(ctx); err != nil {
-		t.Fatalf("stop: %v", err)
-	}
 }
 
 func TestSQSPublishedOrderIsProcessedOnce(t *testing.T) {
@@ -169,7 +160,7 @@ func TestSQSPublishedOrderIsProcessedOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 		time.Sleep(2 * sqsVisibility)
-		stopSQS(t, sub)
+		stop(t, sub)
 		if len(got) != 1 || got[0] != 7 {
 			t.Fatalf("processed %v, want [7]", got)
 		}
@@ -188,7 +179,7 @@ func TestSQSFailingOrderBacksOffAndEndsInDLQ(t *testing.T) {
 			return errors.New("database is down")
 		})
 		time.Sleep(10 * time.Minute)
-		stopSQS(t, sub)
+		stop(t, sub)
 		if len(attempts) != maxReceiveCount {
 			t.Fatalf("attempts = %d, want %d", len(attempts), maxReceiveCount)
 		}
@@ -213,7 +204,7 @@ func TestSQSBadMessageGoesToDLQAtOnce(t *testing.T) {
 		if queued, dead := api.counts(); queued != 0 || dead != 3 {
 			t.Fatalf("queued %d, dead %d; want 3 messages in the DLQ", queued, dead)
 		}
-		stopSQS(t, sub)
+		stop(t, sub)
 	})
 }
 
@@ -233,8 +224,8 @@ func TestSQSStuckOrderIsNotProcessedTwiceAtOnce(t *testing.T) {
 		_, first := startSQS(t, api, stuck)
 		_, second := startSQS(t, api, stuck)
 		time.Sleep(10 * time.Minute)
-		stopSQS(t, first)
-		stopSQS(t, second)
+		stop(t, first)
+		stop(t, second)
 		if attempts.Load() != maxReceiveCount || overlaps.Load() != 0 {
 			t.Fatalf("attempts %d, overlapping %d; want %d, 0", attempts.Load(), overlaps.Load(), maxReceiveCount)
 		}
@@ -257,7 +248,7 @@ func TestSQSOutageIsReportedAndEnds(t *testing.T) {
 		if !q.Connected() || processed.Load() != 1 {
 			t.Fatalf("after the outage: connected %t, processed %d; want true, 1", q.Connected(), processed.Load())
 		}
-		stopSQS(t, sub)
+		stop(t, sub)
 	})
 }
 
@@ -271,7 +262,7 @@ func TestSQSStopFinishesTheMessageInProgress(t *testing.T) {
 			return nil
 		})
 		time.Sleep(time.Second)
-		stopSQS(t, sub)
+		stop(t, sub)
 		if queued, _ := api.counts(); !finished || queued != 0 {
 			t.Fatalf("finished %t, queued %d; want true, 0", finished, queued)
 		}

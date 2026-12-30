@@ -1,9 +1,19 @@
 package main
 
 import (
+	"context"
 	"testing"
 	"time"
 )
+
+func stop(t *testing.T, sub *subscription) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := sub.Stop(ctx); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+}
 
 func TestBackoff(t *testing.T) {
 	for delivered, want := range map[uint64]time.Duration{
