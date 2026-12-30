@@ -1,5 +1,4 @@
 {{- if not .Values.externalDatabase.enabled }}
-{{- $np := .Values.networkPolicy }}
 {{- $db := include "orders.dbName" . }}
 {{- /*
 PostgreSQL cluster managed by the CloudNativePG operator.
@@ -52,10 +51,10 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: {{ $np.cnpgOperator.namespace }}
+              kubernetes.io/metadata.name: cnpg-system
           podSelector:
             matchLabels:
-              {{- toYaml $np.cnpgOperator.podLabels | nindent 14 }}
+              app.kubernetes.io/name: cloudnative-pg
       ports:
         - { protocol: TCP, port: 8000 }
         - { protocol: TCP, port: 5432 }
@@ -69,10 +68,8 @@ spec:
             matchLabels:
               cnpg.io/cluster: {{ $db }}
     - to:
-        {{- range $np.apiServer.cidrs }}
         - ipBlock:
-            cidr: {{ . }}
-        {{- end }}
+            cidr: 0.0.0.0/0
       ports:
-        - { protocol: TCP, port: {{ $np.apiServer.port }} }
+        - { protocol: TCP, port: 6443 }
 {{- end }}

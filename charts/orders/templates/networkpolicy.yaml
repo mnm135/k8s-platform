@@ -27,10 +27,10 @@ spec:
         {{- else }}
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: {{ $np.gateway.namespace }}
+              kubernetes.io/metadata.name: envoy-gateway-system
           podSelector:
             matchLabels:
-              {{- toYaml $np.gateway.podLabels | nindent 14 }}
+              gateway.envoyproxy.io/owning-gateway-name: platform
         {{- end }}
       ports:
         - port: http
@@ -57,10 +57,10 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: {{ $np.prometheus.namespace }}
+              kubernetes.io/metadata.name: monitoring
           podSelector:
             matchLabels:
-              {{- toYaml $np.prometheus.podLabels | nindent 14 }}
+              app.kubernetes.io/name: prometheus
       ports:
         - port: http
   {{- end }}
@@ -113,10 +113,10 @@ spec:
     - to:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: {{ $np.nats.namespace }}
+              kubernetes.io/metadata.name: nats
           podSelector:
             matchLabels:
-              {{- toYaml $np.nats.podLabels | nindent 14 }}
+              app.kubernetes.io/name: nats
       ports:
-        - { protocol: TCP, port: {{ $np.nats.port }} }
+        - { protocol: TCP, port: 4222 }
     {{- end }}

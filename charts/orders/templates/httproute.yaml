@@ -6,9 +6,9 @@ metadata:
     {{- include "orders.labels" . | nindent 4 }}
 spec:
   parentRefs:
-    - name: {{ .Values.route.gateway.name }}
-      namespace: {{ .Values.route.gateway.namespace }}
-      sectionName: {{ .Values.route.gateway.sectionName }}
+    - name: platform
+      namespace: gateway
+      sectionName: https
   hostnames:
     - {{ .Values.route.hostname }}
   rules:

@@ -17,7 +17,6 @@ aws:
 nats:
   url: nats://nats.nats.svc:4222
   auth:
-    remoteNamespace: nats
     refreshInterval: 1h
 
 api:
@@ -63,33 +62,14 @@ monitoring:
 # Exceptions to the namespace default deny (policies/network/baseline).
 networkPolicy:
   gateway:
-    # Set for a load balancer outside the cluster, instead of the pods below.
+    # Set for a load balancer outside the cluster, instead of the Envoy pods.
     cidrs: []
-    namespace: envoy-gateway-system
-    podLabels:
-      gateway.envoyproxy.io/owning-gateway-name: platform
-  prometheus:
-    namespace: monitoring
-    podLabels:
-      app.kubernetes.io/name: prometheus
-  nats:
-    namespace: nats
-    podLabels:
-      app.kubernetes.io/name: nats
-    port: 4222
   # With the sqs driver, also for EventBridge. They have no fixed addresses.
   sqs:
     cidrs: ["0.0.0.0/0"]
   # With externalDatabase.
   database:
     cidrs: []
-  cnpgOperator:
-    namespace: cnpg-system
-    podLabels:
-      app.kubernetes.io/name: cloudnative-pg
-  apiServer:
-    cidrs: ["0.0.0.0/0"]
-    port: 6443
 
 # A PostgreSQL server outside the cluster, instead of CloudNativePG. Its passwords come from
 # AWS Secrets Manager: JSON with "username" and "password". Its certificate is checked against
@@ -118,7 +98,3 @@ route:
   # Whether the API also serves the page at /.
   frontend: true
   hostname: orders.platform.localhost
-  gateway:
-    name: platform
-    namespace: gateway
-    sectionName: https

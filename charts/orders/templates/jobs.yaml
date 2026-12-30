@@ -1,6 +1,7 @@
 {{- /* With an external database the "roles" Job first creates the users of the other pods. */}}
 {{- $external := .Values.externalDatabase.enabled }}
-{{- range $mode := ternary (list "roles" "migrate") (list "migrate") $external }}
+{{- $modes := ternary (list "roles" "migrate") (list "migrate") $external }}
+{{- range $mode := $modes }}
 ---
 apiVersion: batch/v1
 kind: Job
