@@ -1,10 +1,5 @@
 variable "name" {
-  description = "Name of the VPC and prefix of everything in it (for example k8s-platform-dev). Other stacks look the VPC up by this Name tag."
-  type        = string
-}
-
-variable "cluster_name" {
-  description = "Name of the EKS cluster that will use the private subnets (value of the karpenter.sh/discovery tag)."
+  description = "Name of the VPC, of the EKS cluster in it (karpenter.sh/discovery tag) and prefix of everything else, for example k8s-platform-dev. Other stacks look the VPC up by this Name tag."
   type        = string
 }
 

@@ -22,7 +22,6 @@ mock_provider "aws" {
 
 variables {
   name                  = "k8s-platform-test"
-  cluster_name          = "k8s-platform-test"
   vpc_cidr              = "10.10.0.0/16"
   azs                   = ["eu-north-1a", "eu-north-1b"]
   nat_gateway_per_az    = false

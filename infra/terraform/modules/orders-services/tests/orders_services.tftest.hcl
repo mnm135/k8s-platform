@@ -60,7 +60,6 @@ override_resource {
 
 variables {
   name                     = "k8s-platform-test"
-  cluster_name             = "k8s-platform-test"
   namespace                = "orders-test"
   vpc_id                   = "vpc-0123456789abcdef0"
   database_subnet_ids      = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
@@ -373,5 +372,16 @@ run "alarms_fire_in_the_right_direction_and_time" {
       }
     }
     error_message = "The alarms must match ADR 0038. Storage is in bytes: less than 20% of 20 GiB."
+  }
+}
+
+run "storage_alarm_follows_the_size_of_the_volume" {
+  variables {
+    allocated_storage = 100
+  }
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.this["database-storage"].threshold == 20 * pow(1024, 3)
+    error_message = "The alarm must fire below 20% of the volume: 20 GiB of 100 GiB."
   }
 }

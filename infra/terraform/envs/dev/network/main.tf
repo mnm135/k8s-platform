@@ -5,8 +5,7 @@ locals {
 module "network" {
   source = "../../../modules/network"
 
-  name         = local.name
-  cluster_name = local.name
+  name = local.name
 
   vpc_cidr = "10.10.0.0/16"
   azs      = ["eu-north-1a", "eu-north-1b"]

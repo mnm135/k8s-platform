@@ -31,9 +31,8 @@ data "aws_sns_topic" "alerts" {
 module "orders_services" {
   source = "../../../modules/orders-services"
 
-  name         = local.name
-  cluster_name = local.name
-  namespace    = local.namespace
+  name      = local.name
+  namespace = local.namespace
 
   vpc_id                   = data.aws_vpc.this.id
   database_subnet_ids      = sort(data.aws_subnets.isolated.ids)

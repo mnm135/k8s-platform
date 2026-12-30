@@ -3,11 +3,6 @@ output "function_name" {
   value       = aws_lambda_function.this.function_name
 }
 
-output "queue_name" {
-  description = "Name of the queue with the events."
-  value       = aws_sqs_queue.this.name
-}
-
 output "dead_letter_queue_name" {
   description = "Name of the dead-letter queue."
   value       = aws_sqs_queue.dead_letter.name

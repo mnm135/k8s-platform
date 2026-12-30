@@ -1,10 +1,5 @@
 variable "name" {
-  description = "Prefix of every name (for example k8s-platform-dev)."
-  type        = string
-}
-
-variable "cluster_name" {
-  description = "EKS cluster whose pods get the IAM roles."
+  description = "Prefix of every name and name of the EKS cluster whose pods get the IAM roles (for example k8s-platform-dev)."
   type        = string
 }
 

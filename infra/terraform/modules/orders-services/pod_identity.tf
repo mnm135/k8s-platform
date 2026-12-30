@@ -70,7 +70,7 @@ resource "aws_iam_role" "pod" {
   for_each = local.pod_roles
 
   name               = "${local.name}-${each.key}"
-  description        = "${each.value.namespace}/${each.value.service_account} in ${var.cluster_name}, assumed through Pod Identity."
+  description        = "${each.value.namespace}/${each.value.service_account} in ${var.name}, assumed through Pod Identity."
   assume_role_policy = data.aws_iam_policy_document.pod_identity.json
 }
 
@@ -88,7 +88,7 @@ resource "aws_iam_role_policy" "pod" {
 resource "aws_eks_pod_identity_association" "pod" {
   for_each = local.pod_roles
 
-  cluster_name    = var.cluster_name
+  cluster_name    = var.name
   namespace       = each.value.namespace
   service_account = each.value.service_account
   role_arn        = aws_iam_role.pod[each.key].arn

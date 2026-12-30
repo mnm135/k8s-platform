@@ -28,7 +28,7 @@ module "vpc" {
 
   private_subnet_tags = {
     tier                     = "private"
-    "karpenter.sh/discovery" = var.cluster_name
+    "karpenter.sh/discovery" = var.name
   }
 
   # No kubernetes.io/role/elb tag, because the load balancer is internal (behind
