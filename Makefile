@@ -22,7 +22,8 @@ LOAD_DURATION  ?= 1m
 LOAD_ENV       ?= prod
 LOAD_HOST      := $(if $(filter prod,$(LOAD_ENV)),orders,orders-$(LOAD_ENV)).platform.localhost
 
-TERRAFORM_TEST_DIRS := $(patsubst %/tests,%,$(wildcard infra/terraform/modules/*/tests)) $(patsubst %/,%,$(sort $(dir $(wildcard infra/terraform/envs/*/*.tftest.hcl))))
+TERRAFORM_TESTS     := $(wildcard infra/terraform/modules/*/tests/*.tftest.hcl infra/terraform/envs/*/*.tftest.hcl)
+TERRAFORM_TEST_DIRS := $(patsubst %/tests/,%,$(sort $(dir $(TERRAFORM_TESTS))))
 
 .PHONY: help
 help: ## Show available targets
@@ -102,8 +103,8 @@ destroy: ## Delete the local kind cluster
 
 .PHONY: status
 status: ## Show cluster nodes and pods in all namespaces
-	kubectl --context $(KUBE_CONTEXT) get nodes
-	kubectl --context $(KUBE_CONTEXT) get pods -A
+	$(KUBECTL) get nodes
+	$(KUBECTL) get pods -A
 
 .PHONY: test
 test: ## Run the Go unit tests of the orders app (in a container if Go is not installed)
@@ -172,11 +173,7 @@ aws-bootstrap: ## AWS: apply the bootstrap stack (state bucket, GitHub OIDC role
 
 .PHONY: aws-bootstrap-member
 aws-bootstrap-member: ## AWS: access roles for foundation in a workloads account; ENV=dev|prod, MEMBER_PROFILE=<Identity Center profile>
-	@if [ -z "$(ENV)" ] || [ -z "$(MEMBER_PROFILE)" ]; then \
-	  echo "usage: make aws-bootstrap-member ENV=dev|prod MEMBER_PROFILE=<Identity Center profile with PlatformAdministrator>"; \
-	  exit 64; \
-	fi
-	MEMBER_PROFILE=$(MEMBER_PROFILE) infra/terraform/bootstrap/member/bootstrap-member.sh $(ENV)
+	MEMBER_PROFILE="$(MEMBER_PROFILE)" infra/terraform/bootstrap/member/bootstrap-member.sh "$(ENV)"
 
 .PHONY: lint
 lint: ## Run pre-commit hooks (incl. Terraform: fmt, validate, tflint, Checkov) and validate Kubernetes manifests
