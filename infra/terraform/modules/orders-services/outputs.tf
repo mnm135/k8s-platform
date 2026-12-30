@@ -13,11 +13,6 @@ output "queue_name" {
   value       = aws_sqs_queue.orders.name
 }
 
-output "dead_letter_queue_name" {
-  description = "Name of the dead-letter queue."
-  value       = aws_sqs_queue.dead_letter.name
-}
-
 output "event_bus_name" {
   description = "Name of the event bus."
   value       = aws_cloudwatch_event_bus.orders.name

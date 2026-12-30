@@ -1,8 +1,3 @@
-output "vpc_id" {
-  description = "ID of the VPC."
-  value       = module.vpc.vpc_id
-}
-
 output "private_subnet_cidrs" {
   description = "Ranges of the private subnets (nodes, pods)."
   value       = module.vpc.private_subnets_cidr_blocks
@@ -26,9 +21,4 @@ output "load_balancer_subnet_cidrs" {
 output "nat_public_ips" {
   description = "Public addresses of the NAT gateways: the source of all outbound internet traffic."
   value       = module.vpc.nat_public_ips
-}
-
-output "flow_logs_bucket" {
-  description = "Bucket with the VPC Flow Logs."
-  value       = aws_s3_bucket.flow_logs.bucket
 }
