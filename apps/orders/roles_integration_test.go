@@ -197,7 +197,7 @@ func TestPasswordRotationNeedsNoRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	order := func() int { return createOrder(db, nil).Code }
+	order := func() int { return createOrder(db).Code }
 	if code := order(); code != http.StatusCreated {
 		t.Fatalf("before the rotation: %d", code)
 	}

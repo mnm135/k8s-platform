@@ -164,18 +164,26 @@ func queueLength(t *testing.T, q *natsQueue) uint64 {
 	return s.CachedInfo().State.Msgs
 }
 
-func createOrder(db *pgxpool.Pool, wake chan<- struct{}) *httptest.ResponseRecorder {
+func postOrder(db *pgxpool.Pool, item, key string) *httptest.ResponseRecorder {
 	mux := http.NewServeMux()
-	registerAPI(mux, db, wake)
+	registerAPI(mux, db)
+	req := httptest.NewRequest(http.MethodPost, "/api/orders", strings.NewReader(`{"item": "`+item+`"}`))
+	if key != "" {
+		req.Header.Set("Idempotency-Key", key)
+	}
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/orders", strings.NewReader(`{"item": "book"}`)))
+	mux.ServeHTTP(rec, req)
 	return rec
+}
+
+func createOrder(db *pgxpool.Pool) *httptest.ResponseRecorder {
+	return postOrder(db, "book", "")
 }
 
 // createPublishedOrder stores an order and moves its event to the queue.
 func createPublishedOrder(t *testing.T, db *pgxpool.Pool, q queue) {
 	t.Helper()
-	if rec := createOrder(db, nil); rec.Code != http.StatusCreated {
+	if rec := createOrder(db); rec.Code != http.StatusCreated {
 		t.Fatalf("POST: status = %d, want %d", rec.Code, http.StatusCreated)
 	}
 	if n, err := publishBatch(t.Context(), db, q.Publish); n != 1 || err != nil {
@@ -210,7 +218,7 @@ func TestQueueSetupIsSafeInConcurrentReplicas(t *testing.T) {
 func TestListReportsErrorDuringExecution(t *testing.T) {
 	db := newTestDB(t)
 	mux := http.NewServeMux()
-	registerAPI(mux, db, make(chan struct{}, 1))
+	registerAPI(mux, db)
 	list := func() *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/orders", nil))
@@ -235,8 +243,8 @@ func TestListReportsErrorDuringExecution(t *testing.T) {
 
 func TestOrderGoesFromAPIToWorker(t *testing.T) {
 	db, q := newTestDB(t), newTestQueue(t)
-	wake := outbox(t, db, q)
-	rec := createOrder(db, wake)
+	outbox(t, db, q)
+	rec := createOrder(db)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST: status = %d, want %d", rec.Code, http.StatusCreated)
 	}
@@ -255,7 +263,7 @@ func TestOrderGoesFromAPIToWorker(t *testing.T) {
 	stop(t, sub)
 
 	mux := http.NewServeMux()
-	registerAPI(mux, db, wake)
+	registerAPI(mux, db)
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/orders", nil))
 	var listed []order

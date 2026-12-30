@@ -6,24 +6,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
-
-func postOrder(db *pgxpool.Pool, item, key string) *httptest.ResponseRecorder {
-	mux := http.NewServeMux()
-	registerAPI(mux, db, nil)
-	req := httptest.NewRequest(http.MethodPost, "/api/orders", strings.NewReader(`{"item": "`+item+`"}`))
-	if key != "" {
-		req.Header.Set("Idempotency-Key", key)
-	}
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-	return rec
-}
 
 func createdOrder(t *testing.T, rec *httptest.ResponseRecorder, replayed bool) order {
 	t.Helper()

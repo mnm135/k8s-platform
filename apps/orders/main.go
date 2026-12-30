@@ -66,13 +66,12 @@ func serve(ctx context.Context, mode string) error {
 	defer q.Close()
 
 	mux := http.NewServeMux()
-	wake := make(chan struct{}, 1)
 	var process handler
 	// Only the worker needs the queue to be ready. The API accepts orders without it, and the
 	// outbox keeps their events.
 	queueOK := func() bool { return true }
 	if mode == "api" {
-		registerAPI(mux, db, wake)
+		registerAPI(mux, db)
 	} else {
 		if process, err = newWorker(ctx, db); err != nil {
 			return err
@@ -106,7 +105,7 @@ func serve(ctx context.Context, mode string) error {
 	var sub *subscription
 	if waitForDependencies(ctx, db, q, mode) {
 		if mode == "api" {
-			sub = startOutbox(ctx, db, q, wake)
+			sub = startOutbox(ctx, db, q)
 		} else {
 			sub, err = q.Consume(ctx, process)
 		}

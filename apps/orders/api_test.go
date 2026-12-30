@@ -14,7 +14,7 @@ import (
 // without dependencies; the full flow is in integration_test.go.
 func newTestMux() *http.ServeMux {
 	mux := http.NewServeMux()
-	registerAPI(mux, nil, nil)
+	registerAPI(mux, nil)
 	return mux
 }
 

@@ -101,12 +101,10 @@ func published(t *testing.T, q *natsQueue) uint64 {
 	return s.CachedInfo().State.LastSeq
 }
 
-func outbox(t *testing.T, db *pgxpool.Pool, q queue) chan struct{} {
+func outbox(t *testing.T, db *pgxpool.Pool, q queue) {
 	t.Helper()
-	wake := make(chan struct{}, 1)
-	p := startOutbox(t.Context(), db, q, wake)
+	p := startOutbox(t.Context(), db, q)
 	t.Cleanup(func() { stop(t, p) })
-	return wake
 }
 
 func TestOrderAndEventAreStoredTogether(t *testing.T) {
@@ -116,7 +114,7 @@ func TestOrderAndEventAreStoredTogether(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []int{http.StatusCreated, http.StatusInternalServerError} {
-		if rec := createOrder(db, nil); rec.Code != want {
+		if rec := createOrder(db); rec.Code != want {
 			t.Fatalf("POST: status = %d, want %d", rec.Code, want)
 		}
 	}
@@ -130,7 +128,7 @@ func TestOrderAndEventAreStoredTogether(t *testing.T) {
 	if _, err := db.Exec(t.Context(), `DROP TABLE outbox`); err != nil {
 		t.Fatal(err)
 	}
-	if rec := createOrder(db, nil); rec.Code != http.StatusInternalServerError {
+	if rec := createOrder(db); rec.Code != http.StatusInternalServerError {
 		t.Fatalf("POST: status = %d, want 500", rec.Code)
 	}
 	if n := count(t, db, `SELECT count(*) FROM orders`); n != 1 {
@@ -151,8 +149,8 @@ func TestNoOrderIsLostInQueueOutage(t *testing.T) {
 	}
 	before := testutil.ToFloat64(ordersProcessed)
 	sub := consume(t, worker, processOrder(db, 0, logEvent))
-	wake := outbox(t, db, api)
-	createOrder(db, wake)
+	outbox(t, db, api)
+	createOrder(db)
 	eventually(t, "order before the outage done", func() bool {
 		return count(t, db, `SELECT count(*) FROM orders WHERE status = 'done'`) == 1
 	})
@@ -166,7 +164,7 @@ func TestNoOrderIsLostInQueueOutage(t *testing.T) {
 		t.Fatalf("publish while disconnected: %v after %v, want an error at once", err, time.Since(start))
 	}
 	for range 5 {
-		if rec := createOrder(db, wake); rec.Code != http.StatusCreated {
+		if rec := createOrder(db); rec.Code != http.StatusCreated {
 			t.Fatalf("POST during the outage: status = %d, want 201", rec.Code)
 		}
 	}
@@ -198,8 +196,8 @@ func TestAPIStartsWithoutQueue(t *testing.T) {
 	db := newTestDB(t)
 	p, url := startProxy(t, false)
 	q := connectQueue(t, url, fmt.Sprintf("test-%d-%s", testID.Add(1), rand.Text()))
-	wake := outbox(t, db, q)
-	if rec := createOrder(db, wake); rec.Code != http.StatusCreated {
+	outbox(t, db, q)
+	if rec := createOrder(db); rec.Code != http.StatusCreated {
 		t.Fatalf("POST: status = %d, want 201", rec.Code)
 	}
 	p.set(true)
@@ -299,7 +297,7 @@ func TestSlowBatchKeepsWhatWasSent(t *testing.T) {
 
 func TestNothingIsSentWithoutTimeToCommit(t *testing.T) {
 	db := newTestDB(t)
-	createOrder(db, nil)
+	createOrder(db)
 	ctx, cancel := context.WithTimeout(t.Context(), outboxCommitTime-time.Second)
 	defer cancel()
 	unexpected := func(context.Context, int64) error {
@@ -327,7 +325,7 @@ func TestDroppingTheTriggerKeepsEvents(t *testing.T) {
 		(SELECT count(*) FROM pg_proc WHERE proname = 'orders_outbox_compat')`); n != 0 {
 		t.Fatalf("trigger and function left: %d, want 0", n)
 	}
-	createOrder(db, nil)
+	createOrder(db)
 	if n := count(t, db, `SELECT count(*) FROM outbox`); n != 2 {
 		t.Fatalf("events = %d, want one per order", n)
 	}
@@ -335,7 +333,7 @@ func TestDroppingTheTriggerKeepsEvents(t *testing.T) {
 
 func TestPublisherCrashBeforeCommitSendsAgain(t *testing.T) {
 	db, q := newTestDB(t), newTestQueue(t)
-	createOrder(db, nil)
+	createOrder(db)
 	ctx, crash := context.WithCancel(t.Context())
 	crashing := func(ctx context.Context, id int64) error {
 		err := q.Publish(ctx, id)
@@ -363,13 +361,13 @@ func TestPublisherCrashBeforeCommitSendsAgain(t *testing.T) {
 
 func TestLostStreamIsCreatedAgain(t *testing.T) {
 	db, q := newTestDB(t), newTestQueue(t)
-	wake := outbox(t, db, q)
-	createOrder(db, wake)
+	outbox(t, db, q)
+	createOrder(db)
 	eventually(t, "first event published", func() bool { return count(t, db, `SELECT count(*) FROM outbox`) == 0 })
 	if err := q.js.DeleteStream(t.Context(), q.stream); err != nil {
 		t.Fatal(err)
 	}
-	createOrder(db, wake)
+	createOrder(db)
 	eventually(t, "second event published", func() bool { return count(t, db, `SELECT count(*) FROM outbox`) == 0 })
 	if got := queueLength(t, q); got != 1 {
 		t.Fatalf("queue length = %d, want 1", got)

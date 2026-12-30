@@ -34,13 +34,13 @@ type order struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-func registerAPI(mux *http.ServeMux, db *pgxpool.Pool, wake chan<- struct{}) {
+func registerAPI(mux *http.ServeMux, db *pgxpool.Pool) {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(indexHTML)
 	})
 	mux.HandleFunc("GET /api/orders", instrument("list", listHandler(db)))
-	mux.HandleFunc("POST /api/orders", instrument("create", createHandler(db, wake)))
+	mux.HandleFunc("POST /api/orders", instrument("create", createHandler(db)))
 }
 
 func listHandler(db *pgxpool.Pool) http.HandlerFunc {
@@ -59,8 +59,7 @@ func listHandler(db *pgxpool.Pool) http.HandlerFunc {
 	}
 }
 
-// createHandler signals wake after storing an order, so its event does not wait for the next poll.
-func createHandler(db *pgxpool.Pool, wake chan<- struct{}) http.HandlerFunc {
+func createHandler(db *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key, err := idempotencyKey(r.Header)
 		if err != nil {
@@ -100,10 +99,6 @@ func createHandler(db *pgxpool.Pool, wake chan<- struct{}) http.HandlerFunc {
 			w.Header().Set("Idempotent-Replayed", "true")
 		} else {
 			slog.Info("order stored", "id", o.ID)
-			select {
-			case wake <- struct{}{}:
-			default:
-			}
 		}
 		writeJSON(w, http.StatusCreated, o)
 	}

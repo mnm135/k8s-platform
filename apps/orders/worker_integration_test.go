@@ -81,7 +81,7 @@ func TestFailedMessageIsRedeliveredWithDelay(t *testing.T) {
 
 func TestAttemptWaitingForLockIsCancelled(t *testing.T) {
 	db := newTestDB(t)
-	if rec := createOrder(db, nil); rec.Code != http.StatusCreated {
+	if rec := createOrder(db); rec.Code != http.StatusCreated {
 		t.Fatalf("POST: status = %d", rec.Code)
 	}
 	tx, err := db.Begin(t.Context())
