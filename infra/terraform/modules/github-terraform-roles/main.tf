@@ -12,7 +12,19 @@ resource "aws_iam_openid_connect_provider" "github" {
   client_id_list = ["sts.amazonaws.com"]
 }
 
-data "aws_iam_policy_document" "plan_trust" {
+locals {
+  github_subjects = {
+    plan = [
+      "${var.github_oidc_subject_prefix}:pull_request",
+      "${var.github_oidc_subject_prefix}:ref:refs/heads/main",
+    ]
+    apply = ["${var.github_oidc_subject_prefix}:environment:${var.apply_environment}"]
+  }
+}
+
+data "aws_iam_policy_document" "github_trust" {
+  for_each = local.github_subjects
+
   statement {
     actions = ["sts:AssumeRoleWithWebIdentity"]
 
@@ -30,10 +42,7 @@ data "aws_iam_policy_document" "plan_trust" {
     condition {
       test     = "StringEquals"
       variable = "${local.github_oidc_host}:sub"
-      values = [
-        "${var.github_oidc_subject_prefix}:pull_request",
-        "${var.github_oidc_subject_prefix}:ref:refs/heads/main",
-      ]
+      values   = each.value
     }
   }
 }
@@ -41,7 +50,7 @@ data "aws_iam_policy_document" "plan_trust" {
 resource "aws_iam_role" "plan" {
   name                 = "github-terraform-plan"
   description          = "GitHub Actions: terraform plan for envs/${var.env} (read-only)"
-  assume_role_policy   = data.aws_iam_policy_document.plan_trust.json
+  assume_role_policy   = data.aws_iam_policy_document.github_trust["plan"].json
   max_session_duration = 3600
 }
 
@@ -100,33 +109,10 @@ resource "aws_iam_role_policy" "plan_state" {
   policy = data.aws_iam_policy_document.plan_state.json
 }
 
-data "aws_iam_policy_document" "apply_trust" {
-  statement {
-    actions = ["sts:AssumeRoleWithWebIdentity"]
-
-    principals {
-      type        = "Federated"
-      identifiers = [aws_iam_openid_connect_provider.github.arn]
-    }
-
-    condition {
-      test     = "StringEquals"
-      variable = "${local.github_oidc_host}:aud"
-      values   = ["sts.amazonaws.com"]
-    }
-
-    condition {
-      test     = "StringEquals"
-      variable = "${local.github_oidc_host}:sub"
-      values   = ["${var.github_oidc_subject_prefix}:environment:${var.apply_environment}"]
-    }
-  }
-}
-
 resource "aws_iam_role" "apply" {
   name                 = "github-terraform-apply"
   description          = "GitHub Actions: terraform apply for envs/${var.env} (environment ${var.apply_environment})"
-  assume_role_policy   = data.aws_iam_policy_document.apply_trust.json
+  assume_role_policy   = data.aws_iam_policy_document.github_trust["apply"].json
   max_session_duration = 3600
 }
 
