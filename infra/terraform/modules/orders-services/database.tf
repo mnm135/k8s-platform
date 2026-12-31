@@ -53,7 +53,7 @@ resource "aws_cloudwatch_log_group" "database" {
   #checkov:skip=CKV_AWS_158:The log has no statements, so no passwords either (parameter group above); CloudWatch encrypts it with its own key.
   #checkov:skip=CKV_AWS_338:A short retention is enough for a demo database.
   name              = "/aws/rds/instance/${local.name}/postgresql"
-  retention_in_days = var.log_retention_days
+  retention_in_days = 7
 }
 
 # A new suffix for every database, so its final snapshot never meets the one of the previous database.

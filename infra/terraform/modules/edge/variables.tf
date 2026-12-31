@@ -39,36 +39,6 @@ variable "frontend_bucket_name" {
   type        = string
 }
 
-variable "rate_limit" {
-  description = "Requests one IP address may send in a minute before the web ACL blocks it."
-  type        = number
-  default     = 300
-
-  validation {
-    condition = (
-      var.rate_limit >= 10 &&
-      var.rate_limit <= 2000000000 &&
-      floor(var.rate_limit) == var.rate_limit
-    )
-    error_message = "rate_limit must be a whole number from 10 to 2000000000 (AWS WAF limits)."
-  }
-}
-
-variable "post_rate_limit" {
-  description = "POST requests one IP address may send in a minute before the web ACL blocks its POST requests. Every order sends an e-mail."
-  type        = number
-  default     = 20
-
-  validation {
-    condition = (
-      var.post_rate_limit >= 10 &&
-      var.post_rate_limit < var.rate_limit &&
-      floor(var.post_rate_limit) == var.post_rate_limit
-    )
-    error_message = "post_rate_limit must be a whole number from 10 (AWS WAF limit) and below rate_limit."
-  }
-}
-
 variable "alarm_topic_arn" {
   description = "SNS topic that receives the alarms."
   type        = string

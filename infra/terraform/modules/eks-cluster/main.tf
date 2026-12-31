@@ -25,7 +25,7 @@ module "eks" {
   encryption_config = null
 
   enabled_log_types                      = ["audit", "authenticator"]
-  cloudwatch_log_group_retention_in_days = var.log_retention_days
+  cloudwatch_log_group_retention_in_days = 7
 
   addons = local.addons
 

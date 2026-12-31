@@ -1,3 +1,9 @@
+locals {
+  # Requests from one IP address in a minute.
+  rate_limit      = 300
+  post_rate_limit = 20
+}
+
 resource "aws_wafv2_web_acl" "this" {
   #checkov:skip=CKV2_AWS_31:Sampled requests and metrics are enough for the demo; full logs are billed per GB.
   region = "us-east-1"
@@ -21,7 +27,7 @@ resource "aws_wafv2_web_acl" "this" {
     statement {
       rate_based_statement {
         aggregate_key_type    = "IP"
-        limit                 = var.rate_limit
+        limit                 = local.rate_limit
         evaluation_window_sec = 60
       }
     }
@@ -44,7 +50,7 @@ resource "aws_wafv2_web_acl" "this" {
     statement {
       rate_based_statement {
         aggregate_key_type    = "IP"
-        limit                 = var.post_rate_limit
+        limit                 = local.post_rate_limit
         evaluation_window_sec = 60
 
         scope_down_statement {

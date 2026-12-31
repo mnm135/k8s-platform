@@ -52,7 +52,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "flow_logs" {
     filter {}
 
     expiration {
-      days = var.flow_logs_retention_days
+      days = 7
     }
 
     abort_incomplete_multipart_upload {

@@ -41,7 +41,7 @@ resource "aws_ecr_lifecycle_policy" "this" {
           tagStatus      = "tagged"
           tagPatternList = ["sha-*"]
           countType      = "imageCountMoreThan"
-          countNumber    = var.keep_images
+          countNumber    = 50
         }
         action = { type = "expire" }
       },

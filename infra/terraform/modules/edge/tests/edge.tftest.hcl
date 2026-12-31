@@ -132,11 +132,6 @@ run "frontend_comes_from_the_private_bucket" {
 }
 
 run "web_acl" {
-  variables {
-    rate_limit      = 50
-    post_rate_limit = 15
-  }
-
   assert {
     condition = (
       aws_wafv2_web_acl.this.region == "us-east-1" &&
@@ -154,7 +149,7 @@ run "web_acl" {
         counted_by     = r.statement[0].rate_based_statement[0].aggregate_key_type
       } if r.name == "rate-limit-per-ip" && length(r.action[0].block) == 1
       ] == [{
-        limit          = 50
+        limit          = 300
         window_seconds = 60
         counted_by     = "IP"
     }]
@@ -173,7 +168,7 @@ run "web_acl" {
         ]
       } if r.name == "rate-limit-post-per-ip" && length(r.action[0].block) == 1
       ] == [{
-        limit          = 15
+        limit          = 20
         window_seconds = 60
         counted_by     = "IP"
         methods        = ["EXACTLY POST"]
@@ -227,47 +222,6 @@ run "rejects_certificate_from_another_region" {
   }
 
   expect_failures = [var.certificate_arn]
-}
-
-run "rejects_rate_limit_below_the_minimum" {
-  command = plan
-
-  variables {
-    rate_limit = 9
-  }
-
-  expect_failures = [var.rate_limit]
-}
-
-run "rejects_post_rate_limit_that_never_applies" {
-  command = plan
-
-  variables {
-    rate_limit      = 50
-    post_rate_limit = 50
-  }
-
-  expect_failures = [var.post_rate_limit]
-}
-
-run "rejects_rate_limit_above_the_maximum" {
-  command = plan
-
-  variables {
-    rate_limit = 2000000001
-  }
-
-  expect_failures = [var.rate_limit]
-}
-
-run "rejects_rate_limit_with_a_fraction" {
-  command = plan
-
-  variables {
-    rate_limit = 10.5
-  }
-
-  expect_failures = [var.rate_limit]
 }
 
 run "reports_errors_of_the_app_and_of_the_load_balancer" {

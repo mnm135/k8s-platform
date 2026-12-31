@@ -17,7 +17,7 @@ resource "aws_cloudwatch_log_group" "this" {
   #checkov:skip=CKV_AWS_338:Kept for a few days on purpose, like the other logs of this stack.
 
   name              = "/aws/lambda/${local.name}"
-  retention_in_days = var.log_retention_days
+  retention_in_days = 7
 }
 
 resource "aws_dynamodb_table" "idempotency" {

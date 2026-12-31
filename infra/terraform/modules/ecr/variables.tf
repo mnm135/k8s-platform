@@ -14,14 +14,3 @@ variable "github_oidc_subject_prefix" {
     error_message = "Use the immutable form repo:<owner>@<owner-id>/<repo>@<repo-id>."
   }
 }
-
-variable "keep_images" {
-  description = "Number of released images (tags sha-*) to keep. Older ones expire, so it must cover every tag an environment may still run or roll back to."
-  type        = number
-  default     = 50
-
-  validation {
-    condition     = var.keep_images >= 10
-    error_message = "keep_images must be at least 10, or a lifecycle run could delete an image that is still deployed."
-  }
-}

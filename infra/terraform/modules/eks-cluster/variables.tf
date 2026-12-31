@@ -79,9 +79,3 @@ variable "system_node_instance_type" {
   type        = string
   default     = "t4g.medium"
 }
-
-variable "log_retention_days" {
-  description = "Days to keep the control plane logs in CloudWatch."
-  type        = number
-  default     = 7
-}

@@ -100,12 +100,6 @@ variable "password_versions" {
   default = { migrator = 1, app = 1 }
 }
 
-variable "log_retention_days" {
-  description = "Days to keep the PostgreSQL log in CloudWatch."
-  type        = number
-  default     = 7
-}
-
 variable "alarm_topic_arn" {
   description = "SNS topic that receives the alarms."
   type        = string

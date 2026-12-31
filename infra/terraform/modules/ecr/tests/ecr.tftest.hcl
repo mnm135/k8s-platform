@@ -83,16 +83,6 @@ run "push_role_reaches_only_these_repositories" {
   }
 }
 
-run "rejects_low_retention" {
-  command = plan
-
-  variables {
-    keep_images = 5
-  }
-
-  expect_failures = [var.keep_images]
-}
-
 run "rejects_mutable_subject" {
   command = plan
 

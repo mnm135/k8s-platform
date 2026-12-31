@@ -32,9 +32,3 @@ variable "flow_logs_bucket_name" {
   description = "Name of the S3 bucket for VPC Flow Logs (globally unique)."
   type        = string
 }
-
-variable "flow_logs_retention_days" {
-  description = "Days to keep flow logs."
-  type        = number
-  default     = 7
-}
