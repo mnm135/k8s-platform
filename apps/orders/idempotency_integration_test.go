@@ -10,13 +10,23 @@ import (
 	"testing"
 )
 
+func isReplayed(rec *httptest.ResponseRecorder) bool {
+	return rec.Header().Get("Idempotent-Replayed") == "true"
+}
+
 func createdOrder(t *testing.T, rec *httptest.ResponseRecorder, replayed bool) order {
+	t.Helper()
+	o := decodeOrder(t, rec)
+	if got := isReplayed(rec); got != replayed {
+		t.Fatalf("replayed = %t, want %t", got, replayed)
+	}
+	return o
+}
+
+func decodeOrder(t *testing.T, rec *httptest.ResponseRecorder) order {
 	t.Helper()
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusCreated)
-	}
-	if got := rec.Header().Get("Idempotent-Replayed") == "true"; got != replayed {
-		t.Fatalf("replayed = %t, want %t", got, replayed)
 	}
 	var o order
 	if err := json.NewDecoder(rec.Body).Decode(&o); err != nil {
@@ -72,14 +82,19 @@ func TestConcurrentRequestsWithOneKeyMakeOneOrder(t *testing.T) {
 	}
 	wg.Wait()
 	created := 0
+	ids := map[int64]int{}
 	for _, rec := range recs {
-		replayed := rec.Header().Get("Idempotent-Replayed") == "true"
-		if !replayed {
+		if !isReplayed(rec) {
 			created++
 		}
-		if o := createdOrder(t, rec, replayed); o.Item != "book" || o.ID == 0 {
+		o := decodeOrder(t, rec)
+		if o.Item != "book" || o.ID == 0 {
 			t.Fatalf("order = %+v", o)
 		}
+		ids[o.ID]++
+	}
+	if len(ids) != 1 {
+		t.Fatalf("responses by order ID = %v, want one order", ids)
 	}
 	if created != 1 {
 		t.Fatalf("%d responses say the order is new, want 1", created)

@@ -84,21 +84,9 @@ func (p *proxy) set(up bool) {
 	}
 }
 
-func count(t *testing.T, db *pgxpool.Pool, query string) (n int) {
-	t.Helper()
-	if err := db.QueryRow(t.Context(), query).Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-	return n
-}
-
 func published(t *testing.T, q *natsQueue) uint64 {
 	t.Helper()
-	s, err := q.js.Stream(t.Context(), q.stream)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s.CachedInfo().State.LastSeq
+	return streamState(t, q).LastSeq
 }
 
 func outbox(t *testing.T, db *pgxpool.Pool, q queue) {

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/nats-io/nats.go/jetstream"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 )
@@ -36,39 +37,41 @@ var (
 )
 
 func TestMain(m *testing.M) {
-	os.Exit(func() int {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancel()
+	os.Exit(runIntegrationTests(m))
+}
 
-		pg, err := testcontainers.Run(ctx, postgresImage,
-			testcontainers.WithEnv(map[string]string{"POSTGRES_PASSWORD": password}),
-			testcontainers.WithExposedPorts("5432/tcp"),
-			testcontainers.WithWaitStrategyAndDeadline(2*time.Minute,
-				// The first start is the image's own initialisation, then the server restarts.
-				wait.ForLog("database system is ready to accept connections").WithOccurrence(2),
-				wait.ForListeningPort("5432/tcp")))
-		defer func() { _ = testcontainers.TerminateContainer(pg) }()
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "postgres:", err)
-			return 1
-		}
-		if postgresAddr, err = pg.PortEndpoint(ctx, "5432/tcp", ""); err != nil {
-			fmt.Fprintln(os.Stderr, "postgres:", err)
-			return 1
-		}
+func runIntegrationTests(m *testing.M) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
 
-		nc, err := runNATS(ctx)
-		defer func() { _ = testcontainers.TerminateContainer(nc) }()
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "nats:", err)
-			return 1
-		}
-		if natsURL, err = natsEndpoint(ctx, nc); err != nil {
-			fmt.Fprintln(os.Stderr, "nats:", err)
-			return 1
-		}
-		return m.Run()
-	}())
+	pg, err := testcontainers.Run(ctx, postgresImage,
+		testcontainers.WithEnv(map[string]string{"POSTGRES_PASSWORD": password}),
+		testcontainers.WithExposedPorts("5432/tcp"),
+		testcontainers.WithWaitStrategyAndDeadline(2*time.Minute,
+			// The first start is the image's own initialisation, then the server restarts.
+			wait.ForLog("database system is ready to accept connections").WithOccurrence(2),
+			wait.ForListeningPort("5432/tcp")))
+	defer func() { _ = testcontainers.TerminateContainer(pg) }()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "postgres:", err)
+		return 1
+	}
+	if postgresAddr, err = pg.PortEndpoint(ctx, "5432/tcp", ""); err != nil {
+		fmt.Fprintln(os.Stderr, "postgres:", err)
+		return 1
+	}
+
+	nc, err := runNATS(ctx)
+	defer func() { _ = testcontainers.TerminateContainer(nc) }()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "nats:", err)
+		return 1
+	}
+	if natsURL, err = natsEndpoint(ctx, nc); err != nil {
+		fmt.Fprintln(os.Stderr, "nats:", err)
+		return 1
+	}
+	return m.Run()
 }
 
 func runNATS(ctx context.Context) (*testcontainers.DockerContainer, error) {
@@ -119,6 +122,14 @@ func exec(t *testing.T, db *pgxpool.Pool, sql string, args ...any) {
 	}
 }
 
+func count(t *testing.T, db *pgxpool.Pool, query string) (n int) {
+	t.Helper()
+	if err := db.QueryRow(t.Context(), query).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 func connectQueue(t *testing.T, url, stream string) *natsQueue {
 	t.Helper()
 	q, err := newNATSQueue(url, stream)
@@ -159,13 +170,18 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	t.Fatalf("timed out waiting: %s", what)
 }
 
-func queueLength(t *testing.T, q *natsQueue) uint64 {
+func streamState(t *testing.T, q *natsQueue) jetstream.StreamState {
 	t.Helper()
 	s, err := q.js.Stream(t.Context(), q.stream)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s.CachedInfo().State.Msgs
+	return s.CachedInfo().State
+}
+
+func queueLength(t *testing.T, q *natsQueue) uint64 {
+	t.Helper()
+	return streamState(t, q).Msgs
 }
 
 func postOrder(db *pgxpool.Pool, item, key string) *httptest.ResponseRecorder {
