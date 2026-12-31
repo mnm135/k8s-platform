@@ -1,0 +1,19 @@
+### Terraform plan: `envs/dev/base`
+
+**Plan: 2 to import, 1 to add, 1 to change, 0 to destroy.**
+
+Commit 0123456, [workflow run](https://example.com/runs/1). Apply note.
+Only the planned operations are shown; the full plan is the encrypted artifact `plan-text-envs-dev-base` of the run.
+
+<details><summary>Planned operations</summary>
+
+~~~
+  # aws_organizations_account.workloads["dev"] will be created
+  # aws_organizations_account.workloads["prod"] will be updated in-place
+  # (imported from "************")
+  # aws_organizations_organization.this will be imported
+  # aws_example.by_key["<e-mail>"] will be created
+Plan: 2 to import, 1 to add, 1 to change, 0 to destroy.
+Changes to Outputs:
+~~~
+</details>

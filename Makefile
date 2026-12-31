@@ -126,7 +126,7 @@ test-notifier: ## Lint and test the notifier Lambda inside its base image, then 
 	  notifier:test -c 'import app; assert callable(app.handler)'
 
 .PHONY: test-terraform-filters
-test-terraform-filters: ## Run the regression tests of the filter for published Terraform output
+test-terraform-filters: ## Run the regression tests of the filter and report for published Terraform plans
 	.github/scripts/terraform/test.sh
 
 .PHONY: test-terraform
