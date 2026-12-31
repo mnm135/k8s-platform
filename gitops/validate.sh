@@ -24,6 +24,7 @@ check_schemas \
   -ignore-filename-pattern 'values\.yaml$' \
   -ignore-filename-pattern '^gitops/envs/' \
   -ignore-filename-pattern 'kustomization\.yaml$' \
+  -ignore-filename-pattern '/dashboards/' \
   gitops policies
 
 # A file missing from kustomization.yaml is silently not deployed.
@@ -41,6 +42,10 @@ for cluster in local eks-dev; do
   echo "gitops/apps/${cluster}:"
   kubectl kustomize "gitops/apps/${cluster}" | check_schemas
 done
+
+dashboards="gitops/platform/kube-prometheus-stack/dashboards"
+echo "${dashboards}:"
+kubectl kustomize "$dashboards" | check_schemas
 
 helm lint --strict "$chart"
 

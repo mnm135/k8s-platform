@@ -7,6 +7,7 @@ worker:
   autoscaling:
     maxReplicas: 3
 
+# Remove once chart 0.28.0 is on dev and prod: older charts ship their own dashboard.
 monitoring:
   dashboard: false
 

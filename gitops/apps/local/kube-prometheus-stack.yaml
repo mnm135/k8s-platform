@@ -21,6 +21,9 @@ spec:
     - repoURL: https://github.com/mnm135/k8s-platform.git
       targetRevision: main
       ref: values
+    - repoURL: https://github.com/mnm135/k8s-platform.git
+      targetRevision: main
+      path: gitops/platform/kube-prometheus-stack/dashboards
   destination:
     server: https://kubernetes.default.svc
     namespace: monitoring
