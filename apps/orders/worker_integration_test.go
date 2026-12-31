@@ -47,7 +47,7 @@ func TestDuplicateMessageIsHarmless(t *testing.T) {
 }
 
 func TestFailedMessageIsRedeliveredWithDelay(t *testing.T) {
-	q := connectQueue(t, natsURL, fmt.Sprintf("test-%d", testID.Add(1)))
+	q := connectQueue(t, fmt.Sprintf("test-%d", testID.Add(1)))
 	// Far longer than the first delay, so a redelivery after AckWait cannot pass for it.
 	q.ackWait = time.Minute
 	if err := q.Setup(t.Context()); err != nil {
@@ -108,7 +108,7 @@ func TestWorkerCrashAfterUpdateBeforeAck(t *testing.T) {
 	db, q := newTestDB(t), newTestQueue(t)
 	created := createPublishedOrder(t, db, q)
 
-	crashing := connectQueue(t, natsURL, q.stream)
+	crashing := connectQueue(t, q.stream)
 	crashed := make(chan struct{})
 	consume(t, crashing, func(ctx context.Context, id int64) error {
 		err := processOrder(db, 0, logEvent)(ctx, id)

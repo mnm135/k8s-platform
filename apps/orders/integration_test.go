@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
@@ -130,9 +131,9 @@ func count(t *testing.T, db *pgxpool.Pool, query string) (n int) {
 	return n
 }
 
-func connectQueue(t *testing.T, url, stream string) *natsQueue {
+func connectQueue(t *testing.T, stream string, opts ...nats.Option) *natsQueue {
 	t.Helper()
-	q, err := newNATSQueue(url, stream)
+	q, err := newNATSQueue(natsURL, stream, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +145,7 @@ func connectQueue(t *testing.T, url, stream string) *natsQueue {
 // newTestQueue returns a queue on a new, empty stream.
 func newTestQueue(t *testing.T) *natsQueue {
 	t.Helper()
-	q := connectQueue(t, natsURL, fmt.Sprintf("test-%d", testID.Add(1)))
+	q := connectQueue(t, fmt.Sprintf("test-%d", testID.Add(1)))
 	if err := q.Setup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +245,7 @@ func TestQueueSetupIsSafeInConcurrentReplicas(t *testing.T) {
 	stream := fmt.Sprintf("test-%d", testID.Add(1))
 	var wg sync.WaitGroup
 	for range 12 {
-		q := connectQueue(t, natsURL, stream)
+		q := connectQueue(t, stream)
 		wg.Go(func() {
 			if err := q.Setup(t.Context()); err != nil {
 				t.Error(err)

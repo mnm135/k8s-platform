@@ -20,8 +20,8 @@ type natsQueue struct {
 	ackWait time.Duration
 }
 
-func newNATSQueue(url, stream string) (*natsQueue, error) {
-	nc, err := nats.Connect(url, natsOptions()...)
+func newNATSQueue(url, stream string, opts ...nats.Option) (*natsQueue, error) {
+	nc, err := nats.Connect(url, append(natsOptions(), opts...)...)
 	if err != nil {
 		return nil, err
 	}

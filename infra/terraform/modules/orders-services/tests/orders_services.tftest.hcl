@@ -171,16 +171,16 @@ run "gives_each_pod_only_its_own_calls" {
     condition = jsondecode(aws_iam_role_policy.publish_events.policy).Statement == [{
       Effect   = "Allow"
       Action   = ["events:PutEvents"]
-      Resource = ["arn:aws:events:eu-north-1:111122223333:event-bus/k8s-platform-test-orders"]
+      Resource = [aws_cloudwatch_event_bus.orders.arn]
     }]
     error_message = "The worker may publish to this bus only: a wider right hides a missing bus, and its events are lost (ADR 0039)."
   }
 
   assert {
     condition = toset(jsondecode(aws_iam_role_policy.pod["external-secrets"].policy).Statement[0].Resource) == toset([
-      "arn:aws:secretsmanager:eu-north-1:111122223333:secret:rds!db-11111111-2222-3333-4444-555555555555-AbC123",
-      "arn:aws:secretsmanager:eu-north-1:111122223333:secret:k8s-platform-test/orders/migrator-AbC123",
-      "arn:aws:secretsmanager:eu-north-1:111122223333:secret:k8s-platform-test/orders/app-AbC123",
+      aws_db_instance.this.master_user_secret[0].secret_arn,
+      aws_secretsmanager_secret.database["migrator"].arn,
+      aws_secretsmanager_secret.database["app"].arn,
     ])
     error_message = "External Secrets may read these three secrets only."
   }

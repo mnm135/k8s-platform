@@ -176,12 +176,12 @@ run "gives_the_function_only_its_own_calls" {
       } == {
       ReceiveEvents = {
         actions   = toset(["sqs:DeleteMessage", "sqs:GetQueueAttributes", "sqs:ReceiveMessage"])
-        resources = ["arn:aws:sqs:eu-north-1:111122223333:k8s-platform-test-notifier"]
+        resources = [aws_sqs_queue.this.arn]
         condition = null
       }
       RememberOrders = {
         actions   = toset(["dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"])
-        resources = ["arn:aws:dynamodb:eu-north-1:111122223333:table/k8s-platform-test-notifier-idempotency"]
+        resources = [aws_dynamodb_table.idempotency.arn]
         condition = null
       }
       SendAsOneSender = {
@@ -194,7 +194,7 @@ run "gives_the_function_only_its_own_calls" {
       }
       WriteLogs = {
         actions   = toset(["logs:CreateLogStream", "logs:PutLogEvents"])
-        resources = ["arn:aws:logs:eu-north-1:111122223333:log-group:/aws/lambda/k8s-platform-test-notifier:*"]
+        resources = ["${aws_cloudwatch_log_group.this.arn}:*"]
         condition = null
       }
     }

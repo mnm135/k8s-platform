@@ -9,12 +9,13 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 const (
@@ -144,25 +145,12 @@ func storeOrder(ctx context.Context, db *pgxpool.Pool, item string, key *string)
 	return o, replayed, err
 }
 
-// instrument records request count and latency per handler and status code.
+// instrument counts requests per handler and status code, and measures latency per handler.
 func instrument(name string, h http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
-		rec := &statusRecorder{ResponseWriter: w, code: http.StatusOK}
-		h(rec, r)
-		httpRequests.WithLabelValues(name, strconv.Itoa(rec.code)).Inc()
-		httpDuration.WithLabelValues(name).Observe(time.Since(start).Seconds())
-	}
-}
-
-type statusRecorder struct {
-	http.ResponseWriter
-	code int
-}
-
-func (s *statusRecorder) WriteHeader(code int) {
-	s.code = code
-	s.ResponseWriter.WriteHeader(code)
+	labels := prometheus.Labels{"handler": name}
+	count := httpRequests.MustCurryWith(labels)
+	duration := httpDuration.MustCurryWith(labels)
+	return promhttp.InstrumentHandlerDuration(duration, promhttp.InstrumentHandlerCounter(count, h))
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

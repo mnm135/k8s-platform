@@ -7,80 +7,48 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/nats-io/nats.go"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
-// proxy stands between the app and NATS, so that a test can cut the connection.
-type proxy struct {
-	target string
-	addr   string
-	mu     sync.Mutex
-	up     bool
-	conns  []net.Conn
+// outageDialer connects the app to NATS, so that a test can cut the connection.
+type outageDialer struct {
+	mu    sync.Mutex
+	down  bool
+	conns []net.Conn
 }
 
-func startProxy(t *testing.T, up bool) (p *proxy, natsURLThroughProxy string) {
-	t.Helper()
-	u, err := url.Parse(natsURL)
-	if err != nil {
-		t.Fatal(err)
+func (d *outageDialer) Dial(network, address string) (net.Conn, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.down {
+		return nil, errors.New("NATS is down")
 	}
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	conn, err := net.DialTimeout(network, address, nats.DefaultTimeout)
+	if err == nil {
+		d.conns = append(d.conns, conn)
 	}
-	p = &proxy{target: u.Host, addr: l.Addr().String(), up: up}
-	t.Cleanup(func() { _ = l.Close(); p.set(false) })
-	go func() {
-		for {
-			client, err := l.Accept()
-			if err != nil {
-				return
-			}
-			p.connect(client)
-		}
-	}()
-	u.Host = p.addr
-	return p, u.String()
+	return conn, err
 }
 
-func (p *proxy) connect(client net.Conn) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if !p.up {
-		_ = client.Close()
-		return
-	}
-	server, err := net.Dial("tcp", p.target)
-	if err != nil {
-		_ = client.Close()
-		return
-	}
-	p.conns = append(p.conns, client, server)
-	go func() { _, _ = io.Copy(server, client); _ = server.Close() }()
-	go func() { _, _ = io.Copy(client, server); _ = client.Close() }()
-}
-
-func (p *proxy) set(up bool) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.up = up
-	if !up {
-		for _, c := range p.conns {
+func (d *outageDialer) setDown(down bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.down = down
+	if down {
+		for _, c := range d.conns {
 			_ = c.Close()
 		}
-		p.conns = nil
+		d.conns = nil
 	}
 }
 
@@ -118,8 +86,9 @@ func TestOrderAndEventAreStoredTogether(t *testing.T) {
 
 func TestNoOrderIsLostInQueueOutage(t *testing.T) {
 	db, q := newTestDB(t), newTestQueue(t)
-	p, url := startProxy(t, true)
-	api, worker := connectQueue(t, url, q.stream), connectQueue(t, url, q.stream)
+	dialer := &outageDialer{}
+	dial := nats.SetCustomDialer(dialer)
+	api, worker := connectQueue(t, q.stream, dial), connectQueue(t, q.stream, dial)
 	var ready atomic.Bool
 	ready.Store(true)
 	workerReady := func() int {
@@ -135,7 +104,7 @@ func TestNoOrderIsLostInQueueOutage(t *testing.T) {
 		return count(t, db, `SELECT count(*) FROM orders WHERE status = 'done'`) == 1
 	})
 
-	p.set(false)
+	dialer.setDown(true)
 	eventually(t, "worker not ready", func() bool { return workerReady() == http.StatusServiceUnavailable })
 	eventually(t, "publisher disconnected", func() bool { return !api.Connected() })
 	// Failing at once means nothing was buffered to be sent next to the retry.
@@ -158,7 +127,7 @@ func TestNoOrderIsLostInQueueOutage(t *testing.T) {
 		t.Fatalf("orders_outbox_pending = %v, want 5", got)
 	}
 
-	p.set(true)
+	dialer.setDown(false)
 	eventually(t, "all orders done", func() bool {
 		return count(t, db, `SELECT count(*) FROM orders WHERE status <> 'done'`) == 0
 	})
@@ -174,13 +143,13 @@ func TestNoOrderIsLostInQueueOutage(t *testing.T) {
 
 func TestAPIStartsWithoutQueue(t *testing.T) {
 	db := newTestDB(t)
-	p, url := startProxy(t, false)
-	q := connectQueue(t, url, fmt.Sprintf("test-%d-%s", testID.Add(1), rand.Text()))
+	dialer := &outageDialer{down: true}
+	q := connectQueue(t, fmt.Sprintf("test-%d-%s", testID.Add(1), rand.Text()), nats.SetCustomDialer(dialer))
 	outbox(t, db, q)
 	if rec := createOrder(db); rec.Code != http.StatusCreated {
 		t.Fatalf("POST: status = %d, want 201", rec.Code)
 	}
-	p.set(true)
+	dialer.setDown(false)
 	eventually(t, "event published to a stream created later", func() bool {
 		return count(t, db, `SELECT count(*) FROM outbox`) == 0
 	})
