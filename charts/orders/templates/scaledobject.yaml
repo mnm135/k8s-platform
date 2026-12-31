@@ -1,5 +1,4 @@
 {{- with .Values.worker.autoscaling }}
-{{- if .enabled }}
 {{- /*
 KEDA polls the queue for the number of orders waiting for the worker (on SQS also those being
 processed) and drives an HPA it creates: replicas = ceil(waiting / lagThreshold), within
@@ -47,5 +46,4 @@ spec:
   podIdentity:
     provider: aws
     {{- end }}
-{{- end }}
 {{- end }}

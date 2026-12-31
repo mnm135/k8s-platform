@@ -10,10 +10,7 @@ eventBus: ""
 awsRegion: ""
 
 api:
-  # Used only when autoscaling is disabled.
-  replicas: 2
   autoscaling:
-    enabled: true
     minReplicas: 2
     maxReplicas: 6
     targetCPUUtilization: 70
@@ -22,10 +19,7 @@ api:
     limits: { memory: 128Mi }
 
 worker:
-  # Used only when autoscaling is disabled.
-  replicas: 2
   autoscaling:
-    enabled: true
     minReplicas: 0
     maxReplicas: 10
     # Waiting orders per worker, with either queue.

@@ -12,10 +12,7 @@ metadata:
     {{- include "orders.labels" $ | nindent 4 }}
     app.kubernetes.io/component: {{ $component }}
 spec:
-  {{- /* The autoscaler (HPA for the API, KEDA for the worker) owns the replica count. */}}
-  {{- if not $cfg.autoscaling.enabled }}
-  replicas: {{ $cfg.replicas }}
-  {{- end }}
+  {{- /* No replicas: the HPA (API) and KEDA (worker) own the count. */}}
   strategy:
     type: RollingUpdate
     rollingUpdate:

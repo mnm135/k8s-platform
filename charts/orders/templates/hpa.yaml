@@ -1,5 +1,4 @@
 {{- with .Values.api.autoscaling }}
-{{- if .enabled }}
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
@@ -21,5 +20,4 @@ spec:
         target:
           type: Utilization
           averageUtilization: {{ .targetCPUUtilization }}
-{{- end }}
 {{- end }}
