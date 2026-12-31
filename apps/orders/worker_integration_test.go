@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
 )
 
@@ -30,14 +29,10 @@ func TestDuplicateMessageIsHarmless(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	before := testutil.ToFloat64(ordersProcessed)
 	completed := completedOrders(t)
 	sub := consume(t, q, processOrder(db, 0, logEvent))
 	eventually(t, "queue empty", func() bool { return queueLength(t, q) == 0 })
 	stop(t, sub)
-	if got := testutil.ToFloat64(ordersProcessed) - before; got != 1 {
-		t.Fatalf("orders_processed_total grew by %v, want 1", got)
-	}
 	if got := completedOrders(t) - completed; got != 1 {
 		t.Fatalf("orders_completion_seconds has %d new observations, want 1", got)
 	}
@@ -56,12 +51,12 @@ func TestFailedMessageIsRedeliveredWithDelay(t *testing.T) {
 	if err := q.Publish(t.Context(), 7); err != nil {
 		t.Fatal(err)
 	}
-	attempts := make(chan time.Time, 10)
+	var attempts []time.Time // the queue hands over one message at a time
 	sub := consume(t, q, func(_ context.Context, id int64) error {
 		if id != 7 {
 			t.Errorf("id = %d, want 7", id)
 		}
-		attempts <- time.Now()
+		attempts = append(attempts, time.Now())
 		if len(attempts) == 1 {
 			return errors.New("database is down")
 		}
@@ -72,8 +67,7 @@ func TestFailedMessageIsRedeliveredWithDelay(t *testing.T) {
 	if len(attempts) != 2 {
 		t.Fatalf("attempts = %d, want 2", len(attempts))
 	}
-	first, second := <-attempts, <-attempts
-	if delay := second.Sub(first); delay < 900*time.Millisecond || delay > 5*time.Second {
+	if delay := attempts[1].Sub(attempts[0]); delay < 900*time.Millisecond || delay > 5*time.Second {
 		t.Fatalf("redelivered after %v, want about 1s", delay)
 	}
 }
@@ -144,7 +138,7 @@ func TestEventIsSentAgainAfterFailure(t *testing.T) {
 	db, q := newTestDB(t), newTestQueue(t)
 	created := createPublishedOrder(t, db, q)
 
-	processed := testutil.ToFloat64(ordersProcessed)
+	completed := completedOrders(t)
 	var attempts []completedOrder // the queue hands over one message at a time
 	sub := consume(t, q, processOrder(db, 0, func(_ context.Context, o completedOrder) error {
 		attempts = append(attempts, o)
@@ -166,8 +160,8 @@ func TestEventIsSentAgainAfterFailure(t *testing.T) {
 	if first.OrderID != second.OrderID || first.Item != second.Item || !first.CompletedAt.Equal(second.CompletedAt) {
 		t.Fatalf("the repeat differs: %+v, then %+v", first, second)
 	}
-	if got := testutil.ToFloat64(ordersProcessed) - processed; got != 1 {
-		t.Fatalf("orders_processed_total grew by %v, want 1", got)
+	if got := completedOrders(t) - completed; got != 1 {
+		t.Fatalf("orders_completion_seconds has %d new observations, want 1", got)
 	}
 }
 

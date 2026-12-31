@@ -12,9 +12,6 @@ var (
 	httpDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 		Name: "http_request_duration_seconds", Help: "HTTP request latency by handler.",
 	}, []string{"handler"})
-	ordersProcessed = promauto.NewCounter(prometheus.CounterOpts{
-		Name: "orders_processed_total", Help: "Orders processed by the worker.",
-	})
 	orderCompletion = promauto.NewHistogram(prometheus.HistogramOpts{
 		Name: "orders_completion_seconds", Help: "Time from storing an order to finishing it.",
 		Buckets: []float64{1, 2.5, 5, 7.5, 10, 15, 20, 30, 45, 60, 120, 300, 600, 1800, 3600},

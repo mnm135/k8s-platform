@@ -178,7 +178,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum(rate(orders_processed_total{namespace=\"$namespace\"}[$__rate_interval]))",
+          "expr": "sum(rate(orders_completion_seconds_count{namespace=\"$namespace\"}[$__rate_interval]))",
           "legendFormat": "processed"
         }
       ]

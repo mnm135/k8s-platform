@@ -1,30 +1,17 @@
 mock_provider "aws" {
   source = "../../tests/aws"
-
-  mock_data "aws_iam_openid_connect_provider" {
-    defaults = { arn = "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com" }
-  }
-}
-
-override_resource {
-  target = aws_ecr_repository.this["orders"]
-  values = { arn = "arn:aws:ecr:eu-north-1:111122223333:repository/orders" }
-}
-
-override_resource {
-  target = aws_ecr_repository.this["notifier"]
-  values = { arn = "arn:aws:ecr:eu-north-1:111122223333:repository/notifier" }
 }
 
 variables {
-  repositories = {
-    orders   = {}
-    notifier = { lambda = true }
-  }
   github_oidc_subject_prefix = "repo:owner@1/repo@2"
 }
 
 run "repositories" {
+  assert {
+    condition     = toset(keys(aws_ecr_repository.this)) == toset(["orders", "notifier"])
+    error_message = "Only the orders and notifier repositories are expected: the push role may write to all of them."
+  }
+
   assert {
     condition     = one(aws_ecr_registry_scanning_configuration.this.rule).scan_frequency == "SCAN_ON_PUSH"
     error_message = "Images must be scanned on push."
@@ -66,10 +53,7 @@ run "push_role_reaches_only_these_repositories" {
       for s in data.aws_iam_policy_document.push.statement :
       s.sid == "LogIn"
       ? s.actions == toset(["ecr:GetAuthorizationToken"])
-      : s.resources == toset([
-        "arn:aws:ecr:eu-north-1:111122223333:repository/notifier",
-        "arn:aws:ecr:eu-north-1:111122223333:repository/orders",
-      ])
+      : s.resources == toset(values(aws_ecr_repository.this)[*].arn)
     ])
     error_message = "Only the login action may use a wildcard resource."
   }

@@ -4,38 +4,16 @@ mock_provider "aws" {
   mock_resource "aws_iam_role" {
     defaults = { arn = "arn:aws:iam::111122223333:role/k8s-platform-test-notifier" }
   }
-
-  mock_resource "aws_lambda_function" {
-    defaults = { arn = "arn:aws:lambda:eu-north-1:111122223333:function:k8s-platform-test-notifier" }
-  }
-
-  mock_resource "aws_dynamodb_table" {
-    defaults = { arn = "arn:aws:dynamodb:eu-north-1:111122223333:table/k8s-platform-test-notifier-idempotency" }
-  }
-
-  mock_resource "aws_cloudwatch_log_group" {
-    defaults = { arn = "arn:aws:logs:eu-north-1:111122223333:log-group:/aws/lambda/k8s-platform-test-notifier" }
-  }
-
-  mock_resource "aws_cloudwatch_event_rule" {
-    defaults = { arn = "arn:aws:events:eu-north-1:111122223333:rule/k8s-platform-test-orders/k8s-platform-test-notifier-order-completed" }
-  }
 }
 
 override_resource {
   target = aws_sqs_queue.this
-  values = {
-    id  = "https://sqs.eu-north-1.amazonaws.com/111122223333/k8s-platform-test-notifier"
-    arn = "arn:aws:sqs:eu-north-1:111122223333:k8s-platform-test-notifier"
-  }
+  values = { arn = "arn:aws:sqs:eu-north-1:111122223333:k8s-platform-test-notifier" }
 }
 
 override_resource {
   target = aws_sqs_queue.dead_letter
-  values = {
-    id  = "https://sqs.eu-north-1.amazonaws.com/111122223333/k8s-platform-test-notifier-dlq"
-    arn = "arn:aws:sqs:eu-north-1:111122223333:k8s-platform-test-notifier-dlq"
-  }
+  values = { arn = "arn:aws:sqs:eu-north-1:111122223333:k8s-platform-test-notifier-dlq" }
 }
 
 variables {

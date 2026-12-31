@@ -54,7 +54,6 @@ func processOrder(db *pgxpool.Pool, work time.Duration, publish publisher) handl
 			Scan(&o.Item, &o.CompletedAt, &seconds)
 		switch {
 		case err == nil:
-			ordersProcessed.Inc()
 			orderCompletion.Observe(seconds)
 			slog.Info("order processed", "id", id, "seconds", seconds)
 		case errors.Is(err, pgx.ErrNoRows):

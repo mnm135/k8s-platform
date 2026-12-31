@@ -11,37 +11,11 @@ mock_provider "aws" {
 
   mock_resource "aws_db_instance" {
     defaults = {
-      address = "k8s-platform-test-orders.mock.eu-north-1.rds.amazonaws.com"
       master_user_secret = [{
         secret_arn = "arn:aws:secretsmanager:eu-north-1:111122223333:secret:rds!db-11111111-2222-3333-4444-555555555555-AbC123"
       }]
     }
   }
-}
-
-override_resource {
-  target = aws_sqs_queue.orders
-  values = { arn = "arn:aws:sqs:eu-north-1:111122223333:k8s-platform-test-orders" }
-}
-
-override_resource {
-  target = aws_sqs_queue.dead_letter
-  values = { arn = "arn:aws:sqs:eu-north-1:111122223333:k8s-platform-test-orders-dlq" }
-}
-
-override_resource {
-  target = aws_cloudwatch_event_bus.orders
-  values = { arn = "arn:aws:events:eu-north-1:111122223333:event-bus/k8s-platform-test-orders" }
-}
-
-override_resource {
-  target = aws_secretsmanager_secret.database["migrator"]
-  values = { arn = "arn:aws:secretsmanager:eu-north-1:111122223333:secret:k8s-platform-test/orders/migrator-AbC123" }
-}
-
-override_resource {
-  target = aws_secretsmanager_secret.database["app"]
-  values = { arn = "arn:aws:secretsmanager:eu-north-1:111122223333:secret:k8s-platform-test/orders/app-AbC123" }
 }
 
 variables {

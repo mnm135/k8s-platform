@@ -96,7 +96,7 @@ func TestNoOrderIsLostInQueueOutage(t *testing.T) {
 		readyz(&ready, db, worker.Connected)(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 		return rec.Code
 	}
-	before := testutil.ToFloat64(ordersProcessed)
+	before := completedOrders(t)
 	sub := consume(t, worker, processOrder(db, 0, logEvent))
 	outbox(t, db, api)
 	createOrder(db)
@@ -136,7 +136,7 @@ func TestNoOrderIsLostInQueueOutage(t *testing.T) {
 	if got := published(t, q); got != 6 {
 		t.Errorf("messages published = %d, want 6", got)
 	}
-	if got := testutil.ToFloat64(ordersProcessed) - before; got != 6 {
+	if got := completedOrders(t) - before; got != 6 {
 		t.Errorf("orders processed = %v, want 6", got)
 	}
 }
@@ -186,9 +186,9 @@ func TestReplicasShareTheOutbox(t *testing.T) {
 
 func TestPublishFailureKeepsUnsentEvents(t *testing.T) {
 	db, q := newTestDB(t), newTestQueue(t)
-	exec(t, db, `INSERT INTO outbox (order_id) SELECT generate_series(1, 5)`)
+	exec(t, db, `INSERT INTO outbox (order_id) SELECT generate_series(101, 105)`)
 	failing := func(ctx context.Context, id int64) error {
-		if id == 3 {
+		if id == 103 {
 			return errors.New("queue is down")
 		}
 		return q.Publish(ctx, id)
@@ -196,8 +196,8 @@ func TestPublishFailureKeepsUnsentEvents(t *testing.T) {
 	if n, err := publishBatch(t.Context(), db, failing); n != 2 || err == nil {
 		t.Fatalf("publishBatch = %d, %v; want 2 and an error", n, err)
 	}
-	if got := count(t, db, `SELECT min(order_id) FROM outbox`); got != 3 {
-		t.Fatalf("first unsent event = %d, want 3", got)
+	if got := count(t, db, `SELECT min(order_id) FROM outbox`); got != 103 {
+		t.Fatalf("first unsent event = %d, want 103", got)
 	}
 }
 
@@ -256,11 +256,11 @@ func TestPublisherCrashBeforeCommitSendsAgain(t *testing.T) {
 		t.Fatalf("messages = %d, want 2", got)
 	}
 
-	before := testutil.ToFloat64(ordersProcessed)
+	before := completedOrders(t)
 	sub := consume(t, q, processOrder(db, 0, logEvent))
 	eventually(t, "queue empty", func() bool { return queueLength(t, q) == 0 })
 	stop(t, sub)
-	if got := testutil.ToFloat64(ordersProcessed) - before; got != 1 {
+	if got := completedOrders(t) - before; got != 1 {
 		t.Fatalf("orders processed = %v, want 1", got)
 	}
 }

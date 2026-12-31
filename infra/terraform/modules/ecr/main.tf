@@ -1,9 +1,14 @@
 locals {
   github_oidc_host = "token.actions.githubusercontent.com"
+
+  repositories = {
+    orders   = { lambda = false }
+    notifier = { lambda = true }
+  }
 }
 
 resource "aws_ecr_repository" "this" {
-  for_each = var.repositories
+  for_each = local.repositories
 
   #checkov:skip=CKV_AWS_136:The same image is public in GHCR; a customer managed KMS key costs about 1 USD a month and protects nothing here.
   #checkov:skip=CKV_AWS_163:Scan on push is set for the whole registry below; the repository setting is deprecated.
@@ -72,7 +77,7 @@ data "aws_iam_policy_document" "lambda_pull" {
 }
 
 resource "aws_ecr_repository_policy" "lambda_pull" {
-  for_each = { for name, repository in var.repositories : name => repository if repository.lambda }
+  for_each = { for name, repository in local.repositories : name => repository if repository.lambda }
 
   repository = aws_ecr_repository.this[each.key].name
   policy     = data.aws_iam_policy_document.lambda_pull.json

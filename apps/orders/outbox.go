@@ -30,8 +30,6 @@ type outboxPublisher struct {
 	queueReady bool // used only by the goroutine of run
 }
 
-type outboxEvent struct{ ID, OrderID int64 }
-
 // startOutbox returns a subscription whose Stop waits for the batch in progress. Events left in
 // the table are published by another replica or after the next start.
 func startOutbox(ctx context.Context, db *pgxpool.Pool, q queue) *subscription {
@@ -106,20 +104,20 @@ func publishBatch(ctx context.Context, db *pgxpool.Pool, publish func(ctx contex
 	var sent []int64
 	var sendErr error
 	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, order_id FROM outbox ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED`, outboxBatch)
+		rows, err := tx.Query(ctx, `SELECT order_id FROM outbox ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED`, outboxBatch)
 		if err != nil {
 			return err
 		}
-		events, err := pgx.CollectRows(rows, pgx.RowToStructByPos[outboxEvent])
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
 		if err != nil {
 			return err
 		}
 		// After a failure the transaction still commits what was sent before it.
-		sent, sendErr = sendEvents(sendCtx, events, publish)
+		sent, sendErr = sendEvents(sendCtx, ids, publish)
 		if len(sent) == 0 {
 			return nil
 		}
-		_, err = tx.Exec(ctx, `DELETE FROM outbox WHERE id = ANY($1)`, sent)
+		_, err = tx.Exec(ctx, `DELETE FROM outbox WHERE order_id = ANY($1)`, sent)
 		return err
 	})
 	if err != nil {
@@ -128,18 +126,17 @@ func publishBatch(ctx context.Context, db *pgxpool.Pool, publish func(ctx contex
 	return len(sent), sendErr
 }
 
-// sendEvents stops at the first failure and returns the IDs of the events sent before it.
-func sendEvents(ctx context.Context, events []outboxEvent, publish func(ctx context.Context, orderID int64) error) (sent []int64, err error) {
-	for _, e := range events {
-		if err = publish(ctx, e.OrderID); err != nil {
-			break
+// sendEvents stops at the first failure and returns the order IDs sent before it.
+func sendEvents(ctx context.Context, ids []int64, publish func(ctx context.Context, orderID int64) error) ([]int64, error) {
+	for i, id := range ids {
+		if err := publish(ctx, id); err != nil {
+			if i > 0 && ctx.Err() != nil {
+				err = nil // slow, not down: the rest goes in the next batch
+			}
+			return ids[:i], err
 		}
-		sent = append(sent, e.ID)
 	}
-	if len(sent) > 0 && ctx.Err() != nil {
-		return sent, nil // slow, not down: the rest goes in the next batch
-	}
-	return sent, err
+	return ids, nil
 }
 
 func measureOutbox(ctx context.Context, db *pgxpool.Pool) error {

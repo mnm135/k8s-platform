@@ -1,36 +1,4 @@
-mock_provider "aws" {
-  mock_resource "aws_cloudfront_distribution" {
-    defaults = {
-      arn            = "arn:aws:cloudfront::111111111111:distribution/E1"
-      domain_name    = "d1.cloudfront.net"
-      hosted_zone_id = "Z2FDTNDATAQYW2"
-    }
-  }
-
-  mock_resource "aws_cloudfront_vpc_origin" {
-    defaults = { id = "vo_1" }
-  }
-
-  mock_resource "aws_cloudfront_origin_access_control" {
-    defaults = { id = "oac-1" }
-  }
-
-  mock_resource "aws_s3_bucket" {
-    defaults = {
-      arn                         = "arn:aws:s3:::frontend"
-      bucket_regional_domain_name = "frontend.s3.eu-north-1.amazonaws.com"
-    }
-  }
-
-  mock_resource "aws_wafv2_web_acl" {
-    defaults = { arn = "arn:aws:wafv2:us-east-1:111111111111:global/webacl/test/1" }
-  }
-
-  mock_data "aws_security_group" {
-    defaults = { id = "sg-cloudfront" }
-  }
-
-}
+mock_provider "aws" {}
 
 variables {
   name            = "test"
@@ -54,7 +22,7 @@ run "only_cloudfront_reaches_the_load_balancer" {
   assert {
     condition = (
       aws_vpc_security_group_ingress_rule.cloudfront.security_group_id == "sg-alb" &&
-      aws_vpc_security_group_ingress_rule.cloudfront.referenced_security_group_id == "sg-cloudfront" &&
+      aws_vpc_security_group_ingress_rule.cloudfront.referenced_security_group_id == data.aws_security_group.cloudfront.id &&
       aws_vpc_security_group_ingress_rule.cloudfront.cidr_ipv4 == null &&
       aws_vpc_security_group_ingress_rule.cloudfront.from_port == 443 &&
       aws_vpc_security_group_ingress_rule.cloudfront.to_port == 443
@@ -76,7 +44,7 @@ run "api_goes_to_the_load_balancer_uncached" {
       one([
         for o in aws_cloudfront_distribution.this.origin : o.vpc_origin_config[0].vpc_origin_id
         if o.origin_id == aws_cloudfront_distribution.this.ordered_cache_behavior[0].target_origin_id
-      ]) == "vo_1"
+      ]) == aws_cloudfront_vpc_origin.api.id
     )
     error_message = "/api/* must go to the VPC origin."
   }
@@ -104,7 +72,7 @@ run "frontend_comes_from_the_private_bucket" {
     condition = one([
       for o in aws_cloudfront_distribution.this.origin : o.origin_access_control_id
       if o.origin_id == aws_cloudfront_distribution.this.default_cache_behavior[0].target_origin_id
-    ]) == "oac-1"
+    ]) == aws_cloudfront_origin_access_control.frontend.id
     error_message = "The default behavior must read the bucket through origin access control."
   }
 
@@ -208,7 +176,7 @@ run "public_name" {
     condition = alltrue([
       for type in ["A", "AAAA"] :
       aws_route53_record.app[type].name == "orders.dev.example.com" &&
-      aws_route53_record.app[type].alias[0].name == "d1.cloudfront.net"
+      aws_route53_record.app[type].alias[0].name == aws_cloudfront_distribution.this.domain_name
     ])
     error_message = "IPv4 and IPv6 records must point to the distribution."
   }

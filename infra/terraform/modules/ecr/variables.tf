@@ -1,10 +1,3 @@
-variable "repositories" {
-  description = "ECR repositories by name. lambda = true: Lambda functions of this account may use the images."
-  type = map(object({
-    lambda = optional(bool, false)
-  }))
-}
-
 variable "github_oidc_subject_prefix" {
   description = "Start of the OIDC sub claim of this repository's workflows (immutable form, see the bootstrap stack)."
   type        = string
