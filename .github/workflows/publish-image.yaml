@@ -85,13 +85,6 @@ jobs:
             echo "::error::Cannot tell whether ${IMAGE}:${TAG} exists; run the job again."
             exit 1
           fi
-      - name: OCI labels
-        id: meta
-        if: steps.exists.outputs.published == 'false'
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ${{ env.IMAGE }}
-          tags: type=raw,value=${{ steps.version.outputs.tag }}
       - name: docker build and push
         if: steps.exists.outputs.published == 'false'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -100,8 +93,11 @@ jobs:
           platforms: ${{ inputs.platforms }}
           provenance: ${{ !inputs.attestations && 'false' || '' }}
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          tags: ${{ env.IMAGE }}:${{ steps.version.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.version.outputs.commit }}
+            org.opencontainers.image.version=${{ steps.version.outputs.tag }}
           cache-from: type=gha,scope=${{ inputs.name }}
           cache-to: type=gha,scope=${{ inputs.name }},mode=max
       - name: Image digest
