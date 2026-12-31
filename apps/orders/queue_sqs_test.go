@@ -3,9 +3,7 @@ package main
 import (
 	"context"
 	"errors"
-	"strconv"
-	"sync"
-	"sync/atomic"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -15,128 +13,67 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sqs/types"
 )
 
-const maxReceiveCount = 10
+const testQueueURL = "https://sqs.test/orders"
 
-type fakeMessage struct {
-	body      string
-	receives  int
-	visibleAt time.Time
+type sqsResponse struct {
+	messages []types.Message
+	err      error
 }
 
-// fakeSQS models the parts of SQS the driver depends on: visibility, the receive count, long
-// polling and the redrive policy. The tests run in synctest bubbles, so its clock is virtual.
+// sqsCall is a call that sends, deletes or returns a message. The text is its body or receipt handle.
+type sqsCall struct {
+	action, url, text string
+	delay             int32
+}
+
+// fakeSQS answers ReceiveMessage with the responses a test sends and records the other calls.
+// It does not redeliver messages: visibility and the dead-letter queue belong to SQS.
 type fakeSQS struct {
-	mu       sync.Mutex
-	messages map[string]*fakeMessage
-	dead     int
-	nextID   int
-	down     bool
+	responses chan sqsResponse
+	received  []*sqs.ReceiveMessageInput
+	calls     []sqsCall
 }
 
-var errSQSDown = errors.New("sqs is down")
-
-func newFakeSQS(bodies ...string) *fakeSQS {
-	f := &fakeSQS{messages: map[string]*fakeMessage{}}
-	for _, b := range bodies {
-		f.add(b)
-	}
-	return f
-}
-
-func (f *fakeSQS) add(body string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.nextID++
-	f.messages[strconv.Itoa(f.nextID)] = &fakeMessage{body: body, visibleAt: time.Now()}
-}
-
-func (f *fakeSQS) setDown(down bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.down = down
-}
-
-func (f *fakeSQS) counts() (queued, dead int) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.messages), f.dead
-}
-
-func (f *fakeSQS) GetQueueUrl(_ context.Context, in *sqs.GetQueueUrlInput, _ ...func(*sqs.Options)) (*sqs.GetQueueUrlOutput, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.down {
-		return nil, errSQSDown
-	}
-	return &sqs.GetQueueUrlOutput{QueueUrl: aws.String("https://sqs.test/" + *in.QueueName)}, nil
+func (f *fakeSQS) GetQueueUrl(context.Context, *sqs.GetQueueUrlInput, ...func(*sqs.Options)) (*sqs.GetQueueUrlOutput, error) {
+	return &sqs.GetQueueUrlOutput{QueueUrl: aws.String(testQueueURL)}, nil
 }
 
 func (f *fakeSQS) SendMessage(_ context.Context, in *sqs.SendMessageInput, _ ...func(*sqs.Options)) (*sqs.SendMessageOutput, error) {
-	f.add(*in.MessageBody)
+	f.calls = append(f.calls, sqsCall{"send", aws.ToString(in.QueueUrl), aws.ToString(in.MessageBody), 0})
 	return &sqs.SendMessageOutput{}, nil
 }
 
 func (f *fakeSQS) ReceiveMessage(ctx context.Context, in *sqs.ReceiveMessageInput, _ ...func(*sqs.Options)) (*sqs.ReceiveMessageOutput, error) {
-	for deadline := time.Now().Add(time.Duration(in.WaitTimeSeconds) * time.Second); ; {
-		m, err := f.take(time.Duration(in.VisibilityTimeout) * time.Second)
-		if err != nil {
-			return nil, err
-		}
-		if m != nil {
-			return &sqs.ReceiveMessageOutput{Messages: []types.Message{*m}}, nil
-		}
-		if !time.Now().Before(deadline) {
-			return &sqs.ReceiveMessageOutput{}, nil
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(100 * time.Millisecond):
-		}
+	f.received = append(f.received, in)
+	select {
+	case r := <-f.responses:
+		return &sqs.ReceiveMessageOutput{Messages: r.messages}, r.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 }
 
-func (f *fakeSQS) take(visibility time.Duration) (*types.Message, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.down {
-		return nil, errSQSDown
-	}
-	for id, m := range f.messages {
-		if time.Now().Before(m.visibleAt) {
-			continue
-		}
-		if m.receives == maxReceiveCount {
-			f.dead++
-			delete(f.messages, id)
-			continue
-		}
-		m.receives++
-		m.visibleAt = time.Now().Add(visibility)
-		return &types.Message{
-			MessageId: aws.String(id), ReceiptHandle: aws.String(id), Body: aws.String(m.body),
-			Attributes: map[string]string{"ApproximateReceiveCount": strconv.Itoa(m.receives)},
-		}, nil
-	}
-	return nil, nil
+func (f *fakeSQS) DeleteMessage(ctx context.Context, in *sqs.DeleteMessageInput, _ ...func(*sqs.Options)) (*sqs.DeleteMessageOutput, error) {
+	f.calls = append(f.calls, sqsCall{"delete", aws.ToString(in.QueueUrl), aws.ToString(in.ReceiptHandle), 0})
+	return &sqs.DeleteMessageOutput{}, ctx.Err()
 }
 
-func (f *fakeSQS) DeleteMessage(_ context.Context, in *sqs.DeleteMessageInput, _ ...func(*sqs.Options)) (*sqs.DeleteMessageOutput, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	delete(f.messages, *in.ReceiptHandle)
-	return &sqs.DeleteMessageOutput{}, nil
+func (f *fakeSQS) ChangeMessageVisibility(ctx context.Context, in *sqs.ChangeMessageVisibilityInput, _ ...func(*sqs.Options)) (*sqs.ChangeMessageVisibilityOutput, error) {
+	f.calls = append(f.calls, sqsCall{"return", aws.ToString(in.QueueUrl), aws.ToString(in.ReceiptHandle), in.VisibilityTimeout})
+	return &sqs.ChangeMessageVisibilityOutput{}, ctx.Err()
 }
 
-func (f *fakeSQS) ChangeMessageVisibility(_ context.Context, in *sqs.ChangeMessageVisibilityInput, _ ...func(*sqs.Options)) (*sqs.ChangeMessageVisibilityOutput, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.messages[*in.ReceiptHandle].visibleAt = time.Now().Add(time.Duration(in.VisibilityTimeout) * time.Second)
-	return &sqs.ChangeMessageVisibilityOutput{}, nil
+func (f *fakeSQS) deliver(body, receiveCount string) {
+	f.responses <- sqsResponse{messages: []types.Message{{
+		Body: &body, ReceiptHandle: aws.String("receipt-" + body),
+		Attributes: map[string]string{"ApproximateReceiveCount": receiveCount},
+	}}}
+	synctest.Wait()
 }
 
-func startSQS(t *testing.T, api *fakeSQS, h handler) (*sqsQueue, *subscription) {
+func startSQS(t *testing.T, h handler) (*fakeSQS, *sqsQueue, *subscription) {
 	t.Helper()
+	api := &fakeSQS{responses: make(chan sqsResponse)}
 	q := &sqsQueue{api: api, name: "orders"}
 	if err := q.Setup(t.Context()); err != nil {
 		t.Fatal(err)
@@ -145,126 +82,131 @@ func startSQS(t *testing.T, api *fakeSQS, h handler) (*sqsQueue, *subscription) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return q, sub
+	return api, q, sub
 }
 
-func TestSQSPublishedOrderIsProcessedOnce(t *testing.T) {
+func (f *fakeSQS) wantCall(t *testing.T, want sqsCall) {
+	t.Helper()
+	if !slices.Equal(f.calls, []sqsCall{want}) {
+		t.Errorf("calls = %+v, want only %+v", f.calls, want)
+	}
+}
+
+func TestSQSPublishSendsTheOrderID(t *testing.T) {
+	api := &fakeSQS{}
+	q := &sqsQueue{api: api, url: testQueueURL}
+	if err := q.Publish(t.Context(), 7); err != nil {
+		t.Fatal(err)
+	}
+	api.wantCall(t, sqsCall{"send", testQueueURL, "7", 0})
+}
+
+func TestSQSProcessedOrderIsDeleted(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		api := newFakeSQS()
 		var got []int64
-		q, sub := startSQS(t, api, func(_ context.Context, id int64) error {
+		api, _, sub := startSQS(t, func(_ context.Context, id int64) error {
 			got = append(got, id)
 			return nil
 		})
-		if err := q.Publish(t.Context(), 7); err != nil {
-			t.Fatal(err)
-		}
-		time.Sleep(2 * sqsVisibility)
+		api.deliver("7", "1")
 		stop(t, sub)
 		if len(got) != 1 || got[0] != 7 {
-			t.Fatalf("processed %v, want [7]", got)
+			t.Errorf("processed %v, want [7]", got)
 		}
-		if queued, dead := api.counts(); queued != 0 || dead != 0 {
-			t.Fatalf("queued %d, dead %d; want an empty queue", queued, dead)
-		}
+		api.wantCall(t, sqsCall{"delete", testQueueURL, "receipt-7", 0})
 	})
 }
 
-func TestSQSFailingOrderBacksOffAndEndsInDLQ(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		api := newFakeSQS("7")
-		var attempts []time.Time
-		_, sub := startSQS(t, api, func(context.Context, int64) error {
-			attempts = append(attempts, time.Now())
-			return errors.New("database is down")
+func TestSQSFailedOrderIsReturnedWithADelay(t *testing.T) {
+	for receiveCount, delay := range map[string]int32{"1": 1, "4": 8, "10": 60} {
+		synctest.Test(t, func(t *testing.T) {
+			api, _, sub := startSQS(t, func(context.Context, int64) error { return errors.New("database is down") })
+			api.deliver("7", receiveCount)
+			stop(t, sub)
+			api.wantCall(t, sqsCall{"return", testQueueURL, "receipt-7", delay})
 		})
-		time.Sleep(10 * time.Minute)
-		stop(t, sub)
-		if len(attempts) != maxReceiveCount {
-			t.Fatalf("attempts = %d, want %d", len(attempts), maxReceiveCount)
-		}
-		// 1+2+4+8+16+32+60+60+60 s, plus the polling step of the fake.
-		if window := attempts[len(attempts)-1].Sub(attempts[0]); window < 243*time.Second || window > 245*time.Second {
-			t.Fatalf("retried for %v, want about 243s", window)
-		}
-		if queued, dead := api.counts(); queued != 0 || dead != 1 {
-			t.Fatalf("queued %d, dead %d; want the order in the DLQ", queued, dead)
-		}
-	})
+	}
 }
 
-func TestSQSBadMessageGoesToDLQAtOnce(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		api := newFakeSQS("not a number", "0", "-123")
-		_, sub := startSQS(t, api, func(context.Context, int64) error {
-			t.Error("the handler got a bad message")
-			return nil
+func TestSQSBadMessageIsReturnedAtOnce(t *testing.T) {
+	for _, body := range []string{"not a number", "0", "-123"} {
+		synctest.Test(t, func(t *testing.T) {
+			api, _, sub := startSQS(t, func(context.Context, int64) error {
+				t.Error("the handler got a bad message")
+				return nil
+			})
+			api.deliver(body, "4")
+			stop(t, sub)
+			api.wantCall(t, sqsCall{"return", testQueueURL, "receipt-" + body, 0})
 		})
-		time.Sleep(time.Second)
-		if queued, dead := api.counts(); queued != 0 || dead != 3 {
-			t.Fatalf("queued %d, dead %d; want 3 messages in the DLQ", queued, dead)
-		}
-		stop(t, sub)
-	})
+	}
 }
 
-func TestSQSStuckOrderIsNotProcessedTwiceAtOnce(t *testing.T) {
+// SQS delivers a message again after its visibility timeout, also when it is still being processed.
+func TestSQSReceiveConfiguration(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		api := newFakeSQS("7")
-		var active, attempts, overlaps atomic.Int64
-		stuck := withTimeout(func(ctx context.Context, _ int64) error {
-			attempts.Add(1)
-			if active.Add(1) > 1 {
-				overlaps.Add(1)
-			}
-			defer active.Add(-1)
-			<-ctx.Done()
-			return ctx.Err()
-		}, processTime)
-		_, first := startSQS(t, api, stuck)
-		_, second := startSQS(t, api, stuck)
-		time.Sleep(10 * time.Minute)
-		stop(t, first)
-		stop(t, second)
-		if attempts.Load() != maxReceiveCount || overlaps.Load() != 0 {
-			t.Fatalf("attempts %d, overlapping %d; want %d, 0", attempts.Load(), overlaps.Load(), maxReceiveCount)
+		api, _, sub := startSQS(t, nil)
+		synctest.Wait()
+		stop(t, sub)
+		in := api.received[0]
+		if in.MaxNumberOfMessages != 1 {
+			t.Errorf("asked for %d messages, want 1: the others would wait with their timeout running", in.MaxNumberOfMessages)
+		}
+		if visibility := time.Duration(in.VisibilityTimeout) * time.Second; processTime+sqsCallTime >= visibility {
+			t.Errorf("an attempt takes up to %v, the visibility timeout is %v", processTime+sqsCallTime, visibility)
+		}
+		if len(in.MessageSystemAttributeNames) != 1 || in.MessageSystemAttributeNames[0] != "ApproximateReceiveCount" {
+			t.Errorf("attributes = %v, the delay needs ApproximateReceiveCount", in.MessageSystemAttributeNames)
 		}
 	})
 }
 
 func TestSQSOutageIsReportedAndEnds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		api := newFakeSQS()
-		var processed atomic.Int64
-		q, sub := startSQS(t, api, func(context.Context, int64) error { processed.Add(1); return nil })
-		api.setDown(true)
-		time.Sleep(5 * time.Second)
-		if q.Connected() {
-			t.Fatal("connected during the outage")
+		processed := 0
+		api, q, sub := startSQS(t, func(context.Context, int64) error {
+			processed++
+			return nil
+		})
+		start := time.Now()
+		for range 3 {
+			api.responses <- sqsResponse{err: errors.New("sqs is down")}
+			synctest.Wait()
+			if q.Connected() {
+				t.Fatal("connected during the outage")
+			}
 		}
-		api.setDown(false)
-		api.add("7")
-		time.Sleep(5 * time.Second)
-		if !q.Connected() || processed.Load() != 1 {
-			t.Fatalf("after the outage: connected %t, processed %d; want true, 1", q.Connected(), processed.Load())
+		api.deliver("7", "1")
+		if !q.Connected() {
+			t.Error("not connected after the outage")
+		}
+		if waited := time.Since(start); waited != 3*sqsRetry {
+			t.Errorf("3 failed calls took %v, want %v", waited, 3*sqsRetry)
 		}
 		stop(t, sub)
+		if processed != 1 {
+			t.Errorf("processed %d orders after the outage, want 1", processed)
+		}
+		api.wantCall(t, sqsCall{"delete", testQueueURL, "receipt-7", 0})
 	})
 }
 
 func TestSQSStopFinishesTheMessageInProgress(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		api := newFakeSQS("7")
-		var finished bool
-		_, sub := startSQS(t, api, func(ctx context.Context, _ int64) error {
+		var handlerErr error
+		api, _, sub := startSQS(t, func(ctx context.Context, _ int64) error {
 			time.Sleep(2 * time.Second)
-			finished = ctx.Err() == nil
-			return nil
+			handlerErr = ctx.Err()
+			return handlerErr
 		})
-		time.Sleep(time.Second)
+		api.deliver("7", "1")
 		stop(t, sub)
-		if queued, _ := api.counts(); !finished || queued != 0 {
-			t.Fatalf("finished %t, queued %d; want true, 0", finished, queued)
+		if handlerErr != nil {
+			t.Errorf("stop cancelled the handler: %v", handlerErr)
+		}
+		api.wantCall(t, sqsCall{"delete", testQueueURL, "receipt-7", 0})
+		if len(api.received) != 1 {
+			t.Errorf("asked for messages %d times, want 1", len(api.received))
 		}
 	})
 }
