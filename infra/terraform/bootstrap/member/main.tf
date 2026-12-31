@@ -1,8 +1,5 @@
-data "aws_partition" "current" {}
-
 locals {
-  partition       = data.aws_partition.current.partition
-  management_role = "arn:${local.partition}:iam::${var.management_account_id}:role"
+  management_role = "arn:aws:iam::${var.management_account_id}:role"
   adopt_role      = coalesce(var.adopt_existing_access_role, var.env == "dev")
 }
 
@@ -14,7 +11,7 @@ import {
 }
 
 import {
-  for_each = local.adopt_role ? toset(["OrganizationAccountAccessRole/arn:${local.partition}:iam::aws:policy/AdministratorAccess"]) : toset([])
+  for_each = local.adopt_role ? toset(["OrganizationAccountAccessRole/arn:aws:iam::aws:policy/AdministratorAccess"]) : toset([])
 
   to = aws_iam_role_policy_attachment.organization_access_admin
   id = each.key
@@ -46,7 +43,7 @@ resource "aws_iam_role_policy_attachment" "organization_access_admin" {
   #checkov:skip=CKV_AWS_274:Same rights as the role CreateAccount makes; only the foundation apply role can assume it.
 
   role       = aws_iam_role.organization_access.name
-  policy_arn = "arn:${local.partition}:iam::aws:policy/AdministratorAccess"
+  policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"
 }
 
 data "aws_iam_policy_document" "foundation_read_trust" {

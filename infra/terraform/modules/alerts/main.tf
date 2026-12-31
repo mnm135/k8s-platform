@@ -1,5 +1,3 @@
-data "aws_partition" "current" {}
-
 data "aws_caller_identity" "current" {}
 
 data "aws_region" "current" {}
@@ -29,7 +27,7 @@ data "aws_iam_policy_document" "publish" {
     condition {
       test     = "ArnLike"
       variable = "aws:SourceArn"
-      values   = ["arn:${data.aws_partition.current.partition}:cloudwatch:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:alarm:${var.name}-*"]
+      values   = ["arn:aws:cloudwatch:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:alarm:${var.name}-*"]
     }
   }
 }

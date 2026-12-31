@@ -1,7 +1,5 @@
 data "aws_caller_identity" "current" {}
 
-data "aws_partition" "current" {}
-
 resource "aws_s3_bucket" "flow_logs" {
   #checkov:skip=CKV_AWS_145:SSE-S3 is enough for short-lived traffic metadata; a KMS key costs about 1 USD a month.
   #checkov:skip=CKV_AWS_144:Cross-region replication of demo flow logs is not worth the cost.
@@ -81,7 +79,7 @@ data "aws_iam_policy_document" "flow_logs_bucket" {
     condition {
       test     = "ArnLike"
       variable = "aws:SourceArn"
-      values   = ["arn:${data.aws_partition.current.partition}:logs:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:*"]
+      values   = ["arn:aws:logs:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:*"]
     }
   }
 
@@ -110,7 +108,7 @@ data "aws_iam_policy_document" "flow_logs_bucket" {
     condition {
       test     = "ArnLike"
       variable = "aws:SourceArn"
-      values   = ["arn:${data.aws_partition.current.partition}:logs:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:*"]
+      values   = ["arn:aws:logs:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:*"]
     }
   }
 

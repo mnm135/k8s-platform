@@ -1,5 +1,3 @@
-data "aws_partition" "current" {}
-
 data "aws_caller_identity" "current" {}
 
 data "aws_region" "current" {}
@@ -9,7 +7,7 @@ locals {
 
   timeout_seconds = 30
 
-  ses_identity_prefix = "arn:${data.aws_partition.current.partition}:ses:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:identity"
+  ses_identity_prefix = "arn:aws:ses:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:identity"
 }
 
 resource "aws_cloudwatch_log_group" "this" {

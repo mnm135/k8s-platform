@@ -1,8 +1,5 @@
-data "aws_partition" "current" {}
-
 locals {
   github_oidc_host = "token.actions.githubusercontent.com"
-  partition        = data.aws_partition.current.partition
   state_prefix     = "envs/${var.env}/"
   state_objects    = "${var.state_bucket_arn}/${local.state_prefix}*"
 }
@@ -56,7 +53,7 @@ resource "aws_iam_role" "plan" {
 
 resource "aws_iam_role_policy_attachment" "plan_readonly" {
   role       = aws_iam_role.plan.name
-  policy_arn = "arn:${local.partition}:iam::aws:policy/ReadOnlyAccess"
+  policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"
 }
 
 module "plan_data_guard" {
@@ -120,5 +117,5 @@ resource "aws_iam_role_policy_attachment" "apply_admin" {
   #checkov:skip=CKV_AWS_274:The account's stacks create IAM roles, EKS, VPC and more; narrowing comes later (IAM Access Analyzer). Only jobs of the account's GitHub environment can assume the role.
 
   role       = aws_iam_role.apply.name
-  policy_arn = "arn:${local.partition}:iam::aws:policy/AdministratorAccess"
+  policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"
 }

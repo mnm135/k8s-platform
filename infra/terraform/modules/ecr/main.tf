@@ -51,8 +51,6 @@ resource "aws_ecr_lifecycle_policy" "this" {
 
 data "aws_caller_identity" "current" {}
 
-data "aws_partition" "current" {}
-
 data "aws_region" "current" {}
 
 data "aws_iam_policy_document" "lambda_pull" {
@@ -68,7 +66,7 @@ data "aws_iam_policy_document" "lambda_pull" {
     condition {
       test     = "ArnLike"
       variable = "aws:SourceArn"
-      values   = ["arn:${data.aws_partition.current.partition}:lambda:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:function:*"]
+      values   = ["arn:aws:lambda:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:function:*"]
     }
   }
 }

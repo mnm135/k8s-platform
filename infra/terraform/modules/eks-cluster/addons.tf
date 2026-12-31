@@ -1,5 +1,3 @@
-data "aws_partition" "current" {}
-
 data "aws_caller_identity" "current" {}
 
 locals {
@@ -85,5 +83,5 @@ resource "aws_iam_role_policy_attachment" "addon" {
   for_each = local.addon_roles
 
   role       = aws_iam_role.addon[each.key].name
-  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/${each.value.policy}"
+  policy_arn = "arn:aws:iam::aws:policy/${each.value.policy}"
 }

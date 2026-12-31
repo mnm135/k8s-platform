@@ -9,7 +9,7 @@ locals {
       principal_arn = access.principal_arn
       policy_associations = {
         (level) = {
-          policy_arn   = "arn:${data.aws_partition.current.partition}:eks::aws:cluster-access-policy/${access.policy}"
+          policy_arn   = "arn:aws:eks::aws:cluster-access-policy/${access.policy}"
           access_scope = { type = "cluster" }
         }
       }

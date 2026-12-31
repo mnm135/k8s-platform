@@ -1,5 +1,3 @@
-data "aws_partition" "current" {}
-
 data "aws_iam_policy_document" "this" {
   statement {
     sid    = "DenyDataReads"
@@ -55,6 +53,6 @@ data "aws_iam_policy_document" "this" {
       "ssm:GetParameters",
       "ssm:GetParametersByPath",
     ]
-    not_resources = ["arn:${data.aws_partition.current.partition}:ssm:*::parameter/aws/service/*"]
+    not_resources = ["arn:aws:ssm:*::parameter/aws/service/*"]
   }
 }

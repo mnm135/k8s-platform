@@ -47,7 +47,7 @@ resource "aws_iam_role" "terraform_plan" {
 
 resource "aws_iam_role_policy_attachment" "terraform_plan_readonly" {
   role       = aws_iam_role.terraform_plan.name
-  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/ReadOnlyAccess"
+  policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"
 }
 
 data "aws_iam_policy_document" "plan_state" {
@@ -121,7 +121,7 @@ data "aws_iam_policy_document" "plan_workloads_read" {
   statement {
     sid       = "AssumeFoundationReadRoles"
     actions   = ["sts:AssumeRole"]
-    resources = [for id in values(local.workloads_accounts) : "arn:${local.partition}:iam::${id}:role/terraform-foundation-read"]
+    resources = [for id in values(local.workloads_accounts) : "arn:aws:iam::${id}:role/terraform-foundation-read"]
   }
 }
 
@@ -144,5 +144,5 @@ resource "aws_iam_role_policy_attachment" "terraform_apply_admin" {
   #checkov:skip=CKV_AWS_274:Foundation manages org-wide services in the management account; guarded by the environment reviewer (see comment above).
 
   role       = aws_iam_role.terraform_apply.name
-  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/AdministratorAccess"
+  policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"
 }
