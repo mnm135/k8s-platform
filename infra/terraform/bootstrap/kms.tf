@@ -35,13 +35,13 @@ data "aws_iam_policy_document" "state_key" {
 
       principals {
         type        = "AWS"
-        identifiers = [for ci in values(local.workloads_ci) : ci.account_root]
+        identifiers = values(local.workloads_ci)[*].account_root
       }
 
       condition {
         test     = "ArnLike"
         variable = "aws:PrincipalArn"
-        values   = flatten([for ci in values(local.workloads_ci) : [ci.plan_role, ci.apply_role, ci.operator_roles]])
+        values   = flatten(values(local.workloads_ci)[*].state_readers)
       }
 
       condition {

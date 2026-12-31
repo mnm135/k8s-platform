@@ -13,22 +13,27 @@ locals {
 
   foundation_state_prefix = "foundation/"
 
+  workloads_names = [for env in var.workloads_envs : "workloads-${env}"]
+
   workloads_accounts = {
     for account in data.aws_organizations_organization.current.accounts :
     trimprefix(account.name, "workloads-") => account.id
-    if contains([for env in var.workloads_envs : "workloads-${env}"], account.name) && account.state == "ACTIVE"
+    if account.state == "ACTIVE" && contains(local.workloads_names, account.name)
+  }
+
+  state_writers = {
+    for env, id in local.workloads_accounts : env => concat(
+      ["arn:${local.partition}:iam::${id}:role/github-terraform-apply"],
+      env == "dev" ? ["arn:${local.partition}:iam::${id}:role/aws-reserved/sso.amazonaws.com/*AWSReservedSSO_PlatformAdministrator_*"] : []
+    )
   }
 
   workloads_ci = {
     for env, id in local.workloads_accounts : env => {
-      account_root = "arn:${local.partition}:iam::${id}:root"
-      plan_role    = "arn:${local.partition}:iam::${id}:role/github-terraform-plan"
-      apply_role   = "arn:${local.partition}:iam::${id}:role/github-terraform-apply"
-      prefix       = "envs/${env}/"
-
-      operator_roles = env == "dev" ? [
-        "arn:${local.partition}:iam::${id}:role/aws-reserved/sso.amazonaws.com/*AWSReservedSSO_PlatformAdministrator_*"
-      ] : []
+      account_root  = "arn:${local.partition}:iam::${id}:root"
+      prefix        = "envs/${env}/"
+      state_writers = local.state_writers[env]
+      state_readers = concat(["arn:${local.partition}:iam::${id}:role/github-terraform-plan"], local.state_writers[env])
     }
   }
 }

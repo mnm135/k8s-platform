@@ -5,19 +5,19 @@ locals {
         account_root = ci.account_root
         actions      = ["s3:GetObject"]
         objects      = "${ci.prefix}*"
-        roles        = concat([ci.plan_role, ci.apply_role], ci.operator_roles)
+        roles        = ci.state_readers
       }
       "WriteLockFiles${title(env)}" = {
         account_root = ci.account_root
         actions      = ["s3:PutObject", "s3:DeleteObject"]
         objects      = "${ci.prefix}*.tflock"
-        roles        = concat([ci.plan_role, ci.apply_role], ci.operator_roles)
+        roles        = ci.state_readers
       }
       "WriteState${title(env)}" = {
         account_root = ci.account_root
         actions      = ["s3:PutObject"]
         objects      = "${ci.prefix}*"
-        roles        = concat([ci.apply_role], ci.operator_roles)
+        roles        = ci.state_writers
       }
     }
   ]...)
@@ -99,7 +99,7 @@ data "aws_iam_policy_document" "state_bucket" {
       condition {
         test     = "ArnLike"
         variable = "aws:PrincipalArn"
-        values   = concat([statement.value.plan_role, statement.value.apply_role], statement.value.operator_roles)
+        values   = statement.value.state_readers
       }
 
       condition {
