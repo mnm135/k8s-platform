@@ -13,7 +13,7 @@ variables {
 
 run "sends_alarms_to_the_address" {
   assert {
-    condition     = output.topic_name == "k8s-platform-test-alerts"
+    condition     = aws_sns_topic.this.name == "k8s-platform-test-alerts"
     error_message = "The stacks with alarms look the topic up by this name."
   }
 

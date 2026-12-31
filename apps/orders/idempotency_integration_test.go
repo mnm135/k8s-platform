@@ -3,7 +3,6 @@
 package main
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -19,18 +18,6 @@ func createdOrder(t *testing.T, rec *httptest.ResponseRecorder, replayed bool) o
 	o := decodeOrder(t, rec)
 	if got := isReplayed(rec); got != replayed {
 		t.Fatalf("replayed = %t, want %t", got, replayed)
-	}
-	return o
-}
-
-func decodeOrder(t *testing.T, rec *httptest.ResponseRecorder) order {
-	t.Helper()
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusCreated)
-	}
-	var o order
-	if err := json.NewDecoder(rec.Body).Decode(&o); err != nil {
-		t.Fatal(err)
 	}
 	return o
 }

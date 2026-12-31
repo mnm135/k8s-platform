@@ -167,37 +167,37 @@ run "retries_only_failed_messages_and_never_during_a_run" {
 
 run "gives_the_function_only_its_own_calls" {
   assert {
-    condition = nonsensitive(jsonencode([
-      for s in jsondecode(aws_iam_role_policy.this.policy).Statement : {
-        actions   = sort(s.Action)
+    condition = {
+      for s in jsondecode(nonsensitive(aws_iam_role_policy.this.policy)).Statement : s.Sid => {
+        actions   = toset(s.Action)
         resources = s.Resource
         condition = try(s.Condition, null)
       }
-      ])) == jsonencode([
-      {
-        actions   = ["sqs:DeleteMessage", "sqs:GetQueueAttributes", "sqs:ReceiveMessage"]
+      } == {
+      ReceiveEvents = {
+        actions   = toset(["sqs:DeleteMessage", "sqs:GetQueueAttributes", "sqs:ReceiveMessage"])
         resources = ["arn:aws:sqs:eu-north-1:111122223333:k8s-platform-test-notifier"]
         condition = null
-      },
-      {
-        actions   = ["dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"]
+      }
+      RememberOrders = {
+        actions   = toset(["dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"])
         resources = ["arn:aws:dynamodb:eu-north-1:111122223333:table/k8s-platform-test-notifier-idempotency"]
         condition = null
-      },
-      {
-        actions = ["ses:SendEmail"]
+      }
+      SendAsOneSender = {
+        actions = toset(["ses:SendEmail"])
         resources = [
           "arn:aws:ses:eu-north-1:111122223333:identity/dev.example.com",
           "arn:aws:ses:eu-north-1:111122223333:identity/customer@example.com",
         ]
         condition = { StringEquals = { "ses:FromAddress" = "orders@dev.example.com" } }
-      },
-      {
-        actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+      }
+      WriteLogs = {
+        actions   = toset(["logs:CreateLogStream", "logs:PutLogEvents"])
         resources = ["arn:aws:logs:eu-north-1:111122223333:log-group:/aws/lambda/k8s-platform-test-notifier:*"]
         condition = null
-      },
-    ])
+      }
+    }
     error_message = "The function may use its own queue, table and log, and send only from one address."
   }
 }

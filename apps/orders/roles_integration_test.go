@@ -92,15 +92,14 @@ func checkAppRole(t *testing.T, s roleSetup) {
 	if err := checkSchema(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	createPublishedOrder(t, db, q)
-	id := int64(count(t, db, `SELECT max(id) FROM orders`))
+	created := createPublishedOrder(t, db, q)
 	if err := measureOutbox(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	if err := processOrder(db, 0, logEvent)(t.Context(), id); err != nil {
+	if err := processOrder(db, 0, logEvent)(t.Context(), created.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got := orderStatus(t, db, id); got != "done" {
+	if got := orderStatus(t, db, created.ID); got != "done" {
 		t.Fatalf("status = %q, want done", got)
 	}
 

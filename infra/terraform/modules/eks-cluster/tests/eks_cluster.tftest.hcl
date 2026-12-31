@@ -61,7 +61,7 @@ run "creates_the_cluster" {
   }
 
   assert {
-    condition     = output.cluster_version == "1.36"
+    condition     = module.eks.cluster_version == "1.36"
     error_message = "The control plane must run the requested version."
   }
 

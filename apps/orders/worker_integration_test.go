@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -26,8 +25,8 @@ func completedOrders(t *testing.T) uint64 {
 
 func TestDuplicateMessageIsHarmless(t *testing.T) {
 	db, q := newTestDB(t), newTestQueue(t)
-	createPublishedOrder(t, db, q)
-	if err := q.Publish(t.Context(), 1); err != nil {
+	created := createPublishedOrder(t, db, q)
+	if err := q.Publish(t.Context(), created.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -42,7 +41,7 @@ func TestDuplicateMessageIsHarmless(t *testing.T) {
 	if got := completedOrders(t) - completed; got != 1 {
 		t.Fatalf("orders_completion_seconds has %d new observations, want 1", got)
 	}
-	if got := orderStatus(t, db, 1); got != "done" {
+	if got := orderStatus(t, db, created.ID); got != "done" {
 		t.Fatalf("status = %q, want done", got)
 	}
 }
@@ -81,19 +80,17 @@ func TestFailedMessageIsRedeliveredWithDelay(t *testing.T) {
 
 func TestAttemptWaitingForLockIsCancelled(t *testing.T) {
 	db := newTestDB(t)
-	if rec := createOrder(db); rec.Code != http.StatusCreated {
-		t.Fatalf("POST: status = %d", rec.Code)
-	}
+	created := decodeOrder(t, createOrder(db))
 	tx, err := db.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	if _, err := tx.Exec(t.Context(), `SELECT FROM orders WHERE id = 1 FOR UPDATE`); err != nil {
+	if _, err := tx.Exec(t.Context(), `SELECT FROM orders WHERE id = $1 FOR UPDATE`, created.ID); err != nil {
 		t.Fatal(err)
 	}
 	h := withTimeout(processOrder(db, 0, logEvent), 500*time.Millisecond)
-	if err := h(t.Context(), 1); !errors.Is(err, context.DeadlineExceeded) {
+	if err := h(t.Context(), created.ID); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("locked order: %v, want a timeout", err)
 	}
 	eventually(t, "no statement waits in the database", func() bool {
@@ -102,14 +99,14 @@ func TestAttemptWaitingForLockIsCancelled(t *testing.T) {
 	if err := tx.Rollback(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := h(t.Context(), 1); err != nil || orderStatus(t, db, 1) != "done" {
+	if err := h(t.Context(), created.ID); err != nil || orderStatus(t, db, created.ID) != "done" {
 		t.Fatalf("after the lock: %v", err)
 	}
 }
 
 func TestWorkerCrashAfterUpdateBeforeAck(t *testing.T) {
 	db, q := newTestDB(t), newTestQueue(t)
-	createPublishedOrder(t, db, q)
+	created := createPublishedOrder(t, db, q)
 
 	crashing := connectQueue(t, natsURL, q.stream)
 	crashed := make(chan struct{})
@@ -124,7 +121,7 @@ func TestWorkerCrashAfterUpdateBeforeAck(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the first worker got no message")
 	}
-	if got := orderStatus(t, db, 1); got != "done" {
+	if got := orderStatus(t, db, created.ID); got != "done" {
 		t.Fatalf("status after the crash = %q, want done", got)
 	}
 	if got := queueLength(t, q); got != 1 {
@@ -138,14 +135,14 @@ func TestWorkerCrashAfterUpdateBeforeAck(t *testing.T) {
 	})
 	eventually(t, "queue empty", func() bool { return queueLength(t, q) == 0 })
 	stop(t, sub)
-	if redelivered.Load() != 1 || orderStatus(t, db, 1) != "done" {
-		t.Fatalf("redelivered %d times, status %q", redelivered.Load(), orderStatus(t, db, 1))
+	if redelivered.Load() != 1 || orderStatus(t, db, created.ID) != "done" {
+		t.Fatalf("redelivered %d times, status %q", redelivered.Load(), orderStatus(t, db, created.ID))
 	}
 }
 
 func TestEventIsSentAgainAfterFailure(t *testing.T) {
 	db, q := newTestDB(t), newTestQueue(t)
-	createPublishedOrder(t, db, q)
+	created := createPublishedOrder(t, db, q)
 
 	processed := testutil.ToFloat64(ordersProcessed)
 	var attempts []completedOrder // the queue hands over one message at a time
@@ -163,7 +160,7 @@ func TestEventIsSentAgainAfterFailure(t *testing.T) {
 		t.Fatalf("event sent %d times, want 2", len(attempts))
 	}
 	first, second := attempts[0], attempts[1]
-	if first.OrderID != 1 || first.Item == "" || first.CompletedAt.IsZero() {
+	if first.OrderID != created.ID || first.Item == "" || first.CompletedAt.IsZero() {
 		t.Fatalf("incomplete event: %+v", first)
 	}
 	if first.OrderID != second.OrderID || first.Item != second.Item || !first.CompletedAt.Equal(second.CompletedAt) {

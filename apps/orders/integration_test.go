@@ -200,15 +200,26 @@ func createOrder(db *pgxpool.Pool) *httptest.ResponseRecorder {
 	return postOrder(db, "book", "")
 }
 
-// createPublishedOrder stores an order and moves its event to the queue.
-func createPublishedOrder(t *testing.T, db *pgxpool.Pool, q queue) {
+func decodeOrder(t *testing.T, rec *httptest.ResponseRecorder) order {
 	t.Helper()
-	if rec := createOrder(db); rec.Code != http.StatusCreated {
-		t.Fatalf("POST: status = %d, want %d", rec.Code, http.StatusCreated)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusCreated)
 	}
+	var o order
+	if err := json.NewDecoder(rec.Body).Decode(&o); err != nil {
+		t.Fatal(err)
+	}
+	return o
+}
+
+// createPublishedOrder stores an order and moves its event to the queue.
+func createPublishedOrder(t *testing.T, db *pgxpool.Pool, q queue) order {
+	t.Helper()
+	created := decodeOrder(t, createOrder(db))
 	if n, err := publishBatch(t.Context(), db, q.Publish); n != 1 || err != nil {
 		t.Fatalf("publishBatch = %d, %v; want 1", n, err)
 	}
+	return created
 }
 
 func orderStatus(t *testing.T, db *pgxpool.Pool, id int64) string {
@@ -270,14 +281,7 @@ func TestListReportsErrorDuringExecution(t *testing.T) {
 func TestOrderGoesFromAPIToWorker(t *testing.T) {
 	db, q := newTestDB(t), newTestQueue(t)
 	outbox(t, db, q)
-	rec := createOrder(db)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("POST: status = %d, want %d", rec.Code, http.StatusCreated)
-	}
-	var created order
-	if err := json.NewDecoder(rec.Body).Decode(&created); err != nil {
-		t.Fatal(err)
-	}
+	created := decodeOrder(t, createOrder(db))
 	if created.Status != "pending" {
 		t.Fatalf("status = %q, want pending", created.Status)
 	}
@@ -290,7 +294,7 @@ func TestOrderGoesFromAPIToWorker(t *testing.T) {
 
 	mux := http.NewServeMux()
 	registerAPI(mux, db)
-	rec = httptest.NewRecorder()
+	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/orders", nil))
 	var listed []order
 	if err := json.NewDecoder(rec.Body).Decode(&listed); err != nil {

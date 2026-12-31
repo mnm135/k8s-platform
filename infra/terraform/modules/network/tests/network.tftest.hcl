@@ -16,17 +16,17 @@ variables {
 
 run "one_shared_nat_gateway" {
   assert {
-    condition     = length(output.nat_public_ips) == 1
+    condition     = length(module.vpc.nat_public_ips) == 1
     error_message = "nat_gateway_per_az = false must create one NAT gateway."
   }
 
   assert {
-    condition     = output.private_subnet_cidrs == tolist(["10.10.0.0/19", "10.10.32.0/19"])
+    condition     = module.vpc.private_subnets_cidr_blocks == tolist(["10.10.0.0/19", "10.10.32.0/19"])
     error_message = "Unexpected private subnet ranges."
   }
 
   assert {
-    condition     = output.public_subnet_cidrs == tolist(["10.10.96.0/24", "10.10.97.0/24"])
+    condition     = module.vpc.public_subnets_cidr_blocks == tolist(["10.10.96.0/24", "10.10.97.0/24"])
     error_message = "Unexpected public subnet ranges."
   }
 
@@ -71,7 +71,7 @@ run "nat_gateway_per_zone" {
   }
 
   assert {
-    condition     = length(output.nat_public_ips) == 2
+    condition     = length(module.vpc.nat_public_ips) == 2
     error_message = "nat_gateway_per_az = true must create one NAT gateway per zone."
   }
 }

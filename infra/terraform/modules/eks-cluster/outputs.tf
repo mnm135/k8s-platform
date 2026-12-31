@@ -3,11 +3,6 @@ output "cluster_name" {
   value       = module.eks.cluster_name
 }
 
-output "cluster_version" {
-  description = "Kubernetes version of the control plane."
-  value       = module.eks.cluster_version
-}
-
 output "load_balancer_controller_version" {
   description = "Release of the AWS Load Balancer Controller that the IAM policy is for."
   value       = local.load_balancer_controller_version

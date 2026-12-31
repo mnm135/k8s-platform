@@ -143,27 +143,27 @@ run "gives_each_pod_only_its_own_calls" {
   }
 
   assert {
-    condition = jsonencode({
+    condition = {
       for key in ["api", "worker", "keda"] : key => [
         for s in jsondecode(aws_iam_role_policy.pod[key].policy).Statement : {
-          actions   = sort(s.Action)
+          actions   = toset(s.Action)
           resources = s.Resource
         }
       ]
-      }) == jsonencode({
+      } == {
       api = [{
-        actions   = ["sqs:GetQueueUrl", "sqs:SendMessage"]
+        actions   = toset(["sqs:GetQueueUrl", "sqs:SendMessage"])
         resources = [aws_sqs_queue.orders.arn]
       }]
       worker = [{
-        actions   = ["sqs:ChangeMessageVisibility", "sqs:DeleteMessage", "sqs:GetQueueUrl", "sqs:ReceiveMessage"]
+        actions   = toset(["sqs:ChangeMessageVisibility", "sqs:DeleteMessage", "sqs:GetQueueUrl", "sqs:ReceiveMessage"])
         resources = [aws_sqs_queue.orders.arn]
       }]
       keda = [{
-        actions   = ["sqs:GetQueueAttributes"]
+        actions   = toset(["sqs:GetQueueAttributes"])
         resources = [aws_sqs_queue.orders.arn]
       }]
-    })
+    }
     error_message = "The API only sends, the worker only receives, KEDA only reads the length; all on the main queue."
   }
 
