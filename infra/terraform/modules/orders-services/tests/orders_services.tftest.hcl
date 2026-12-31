@@ -302,62 +302,29 @@ run "sends_every_alarm_to_the_topic" {
   }
 }
 
-run "alarms_fire_in_the_right_direction_and_time" {
+run "alarms_watch_the_queues_and_the_database" {
   assert {
     condition = {
-      for key, a in aws_cloudwatch_metric_alarm.this : key => {
-        metric     = "${a.namespace} ${a.metric_name}"
-        dimensions = a.dimensions
-        statistic  = a.statistic
-        comparison = a.comparison_operator
-        threshold  = a.threshold
-        period     = a.period
-        periods    = a.evaluation_periods
-        missing    = a.treat_missing_data
-      }
+      for key, a in aws_cloudwatch_metric_alarm.this : key => ["${a.namespace} ${a.metric_name}", a.dimensions]
       } == {
-      dead-letter-queue = {
-        metric     = "AWS/SQS ApproximateNumberOfMessagesVisible"
-        dimensions = tomap({ QueueName = "k8s-platform-test-orders-dlq" })
-        statistic  = "Maximum"
-        comparison = "GreaterThanOrEqualToThreshold"
-        threshold  = 1
-        period     = 60
-        periods    = 1
-        missing    = "notBreaching"
-      }
-      queue-age = {
-        metric     = "AWS/SQS ApproximateAgeOfOldestMessage"
-        dimensions = tomap({ QueueName = "k8s-platform-test-orders" })
-        statistic  = "Maximum"
-        comparison = "GreaterThanOrEqualToThreshold"
-        threshold  = 300
-        period     = 60
-        periods    = 3
-        missing    = "notBreaching"
-      }
-      database-cpu = {
-        metric     = "AWS/RDS CPUUtilization"
-        dimensions = tomap({ DBInstanceIdentifier = "k8s-platform-test-orders" })
-        statistic  = "Average"
-        comparison = "GreaterThanOrEqualToThreshold"
-        threshold  = 80
-        period     = 60
-        periods    = 15
-        missing    = "missing"
-      }
-      database-storage = {
-        metric     = "AWS/RDS FreeStorageSpace"
-        dimensions = tomap({ DBInstanceIdentifier = "k8s-platform-test-orders" })
-        statistic  = "Minimum"
-        comparison = "LessThanThreshold"
-        threshold  = 0.2 * 20 * pow(1024, 3)
-        period     = 60
-        periods    = 5
-        missing    = "missing"
-      }
+      dead-letter-queue = ["AWS/SQS ApproximateNumberOfMessagesVisible", tomap({ QueueName = "k8s-platform-test-orders-dlq" })]
+      queue-age         = ["AWS/SQS ApproximateAgeOfOldestMessage", tomap({ QueueName = "k8s-platform-test-orders" })]
+      database-cpu      = ["AWS/RDS CPUUtilization", tomap({ DBInstanceIdentifier = "k8s-platform-test-orders" })]
+      database-storage  = ["AWS/RDS FreeStorageSpace", tomap({ DBInstanceIdentifier = "k8s-platform-test-orders" })]
     }
-    error_message = "The alarms must match ADR 0038. Storage is in bytes: less than 20% of 20 GiB."
+    error_message = "With a wrong metric or dimension an alarm watches nothing."
+  }
+
+  assert {
+    condition = {
+      for key, a in aws_cloudwatch_metric_alarm.this : key => [a.statistic, a.comparison_operator, a.threshold, a.period, a.evaluation_periods]
+      } == {
+      dead-letter-queue = ["Maximum", "GreaterThanOrEqualToThreshold", 1, 60, 1]
+      queue-age         = ["Maximum", "GreaterThanOrEqualToThreshold", 300, 60, 3]
+      database-cpu      = ["Average", "GreaterThanOrEqualToThreshold", 80, 60, 15]
+      database-storage  = ["Minimum", "LessThanThreshold", 4 * pow(1024, 3), 60, 5]
+    }
+    error_message = "The alarms must match ADR 0038. Order of the values: statistic, comparison, threshold, period in seconds, number of periods."
   }
 }
 

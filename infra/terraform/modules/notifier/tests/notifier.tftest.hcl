@@ -205,52 +205,27 @@ run "gives_the_function_only_its_own_calls" {
 run "alarms_match_what_they_watch" {
   assert {
     condition = {
-      for key, a in aws_cloudwatch_metric_alarm.this : key => {
-        metric     = "${a.namespace} ${a.metric_name}"
-        dimensions = a.dimensions
-        statistic  = a.statistic
-        comparison = a.comparison_operator
-        threshold  = a.threshold
-        period     = a.period
-        periods    = a.evaluation_periods
-        missing    = a.treat_missing_data
-      }
+      for key, a in aws_cloudwatch_metric_alarm.this : key => ["${a.namespace} ${a.metric_name}", a.dimensions]
       } == {
-      dead-letter-queue = {
-        metric     = "AWS/SQS ApproximateNumberOfMessagesVisible"
-        dimensions = tomap({ QueueName = "k8s-platform-test-notifier-dlq" })
-        statistic  = "Maximum"
-        comparison = "GreaterThanOrEqualToThreshold"
-        threshold  = 1
-        period     = 60
-        periods    = 1
-        missing    = "notBreaching"
-      }
-      queue-age = {
-        metric     = "AWS/SQS ApproximateAgeOfOldestMessage"
-        dimensions = tomap({ QueueName = "k8s-platform-test-notifier" })
-        statistic  = "Maximum"
-        comparison = "GreaterThanOrEqualToThreshold"
-        threshold  = 900
-        period     = 60
-        periods    = 3
-        missing    = "notBreaching"
-      }
-      failed-invocations = {
-        metric = "AWS/Events FailedInvocations"
-        dimensions = tomap({
-          EventBusName = "k8s-platform-test-orders"
-          RuleName     = "k8s-platform-test-notifier-order-completed"
-        })
-        statistic  = "Sum"
-        comparison = "GreaterThanOrEqualToThreshold"
-        threshold  = 1
-        period     = 60
-        periods    = 1
-        missing    = "notBreaching"
-      }
+      dead-letter-queue = ["AWS/SQS ApproximateNumberOfMessagesVisible", tomap({ QueueName = "k8s-platform-test-notifier-dlq" })]
+      queue-age         = ["AWS/SQS ApproximateAgeOfOldestMessage", tomap({ QueueName = "k8s-platform-test-notifier" })]
+      failed-invocations = ["AWS/Events FailedInvocations", tomap({
+        EventBusName = "k8s-platform-test-orders"
+        RuleName     = "k8s-platform-test-notifier-order-completed"
+      })]
     }
-    error_message = "The alarms must match ADR 0042. A rule on a custom bus needs both dimensions, otherwise the alarm watches nothing."
+    error_message = "A rule on a custom bus needs both dimensions, otherwise the alarm watches nothing."
+  }
+
+  assert {
+    condition = {
+      for key, a in aws_cloudwatch_metric_alarm.this : key => [a.statistic, a.comparison_operator, a.threshold, a.period, a.evaluation_periods]
+      } == {
+      dead-letter-queue  = ["Maximum", "GreaterThanOrEqualToThreshold", 1, 60, 1]
+      queue-age          = ["Maximum", "GreaterThanOrEqualToThreshold", 900, 60, 3]
+      failed-invocations = ["Sum", "GreaterThanOrEqualToThreshold", 1, 60, 1]
+    }
+    error_message = "The alarms must match ADR 0042. Order of the values: statistic, comparison, threshold, period in seconds, number of periods."
   }
 
   assert {

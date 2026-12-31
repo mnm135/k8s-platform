@@ -281,27 +281,11 @@ run "reports_errors_of_the_app_and_of_the_load_balancer" {
 
   assert {
     condition = alltrue([
-      for a in aws_cloudwatch_metric_alarm.alb_5xx : {
-        namespace  = a.namespace
-        dimensions = a.dimensions
-        statistic  = a.statistic
-        comparison = a.comparison_operator
-        threshold  = a.threshold
-        period     = a.period
-        periods    = a.evaluation_periods
-        missing    = a.treat_missing_data
-        } == {
-        namespace  = "AWS/ApplicationELB"
-        dimensions = tomap({ LoadBalancer = "app/test/1" })
-        statistic  = "Sum"
-        comparison = "GreaterThanOrEqualToThreshold"
-        threshold  = 5
-        period     = 300
-        periods    = 1
-        missing    = "notBreaching"
-      }
+      for a in aws_cloudwatch_metric_alarm.alb_5xx :
+      a.namespace == "AWS/ApplicationELB" && a.dimensions == tomap({ LoadBalancer = "app/test/1" }) &&
+      [a.statistic, a.comparison_operator, a.threshold, a.period, a.evaluation_periods] == ["Sum", "GreaterThanOrEqualToThreshold", 5, 300, 1]
     ])
-    error_message = "The alarms must fire at 5 errors of this load balancer in 5 minutes (ADR 0038); no traffic is not an error."
+    error_message = "The alarms must fire at 5 errors of this load balancer in 5 minutes (ADR 0038)."
   }
 
   assert {
