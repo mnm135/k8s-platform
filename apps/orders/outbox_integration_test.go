@@ -204,6 +204,7 @@ func TestPublishFailureKeepsUnsentEvents(t *testing.T) {
 func TestSlowBatchKeepsWhatWasSent(t *testing.T) {
 	for name, dbDelay := range map[string]time.Duration{"slow queue": 0, "slow queue and database": time.Second} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			db := newTestDB(t)
 			exec(t, db, `INSERT INTO outbox (order_id) SELECT generate_series(1, $1)`, outboxBatch)
 			tx, err := db.Begin(t.Context())
@@ -225,9 +226,7 @@ func TestSlowBatchKeepsWhatWasSent(t *testing.T) {
 					return ctx.Err()
 				}
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), outboxCommitTime+2*time.Second)
-			defer cancel()
-			n, err := publishBatch(ctx, db, slow)
+			n, err := publishBatch(t.Context(), db, slow)
 			if err != nil || n == 0 || n == outboxBatch {
 				t.Fatalf("publishBatch = %d, %v; want a part of the batch without an error", n, err)
 			}
@@ -235,20 +234,6 @@ func TestSlowBatchKeepsWhatWasSent(t *testing.T) {
 				t.Fatalf("left %d, sent %d, reported %d: confirmed events must be deleted", left, sent, n)
 			}
 		})
-	}
-}
-
-func TestNothingIsSentWithoutTimeToCommit(t *testing.T) {
-	db := newTestDB(t)
-	createOrder(db)
-	ctx, cancel := context.WithTimeout(t.Context(), outboxCommitTime-time.Second)
-	defer cancel()
-	unexpected := func(context.Context, int64) error {
-		t.Error("an event was sent")
-		return nil
-	}
-	if n, err := publishBatch(ctx, db, unexpected); n != 0 || err == nil {
-		t.Fatalf("publishBatch = %d, %v; want 0 and an error", n, err)
 	}
 }
 

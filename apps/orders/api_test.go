@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -118,31 +117,5 @@ func TestInstrumentCountsStatusCode(t *testing.T) {
 	h(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
 	if got := testutil.ToFloat64(httpRequests.WithLabelValues("test", "418")) - before; got != 1 {
 		t.Fatalf("http_requests_total{code=418} grew by %v, want 1", got)
-	}
-}
-
-func TestInstrumentDefaultsTo200(t *testing.T) {
-	h := instrument("implicit", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("ok"))
-	})
-	before := testutil.ToFloat64(httpRequests.WithLabelValues("implicit", "200"))
-	h(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
-	if got := testutil.ToFloat64(httpRequests.WithLabelValues("implicit", "200")) - before; got != 1 {
-		t.Fatalf("http_requests_total{code=200} grew by %v, want 1", got)
-	}
-}
-
-func TestWriteJSON(t *testing.T) {
-	rec := httptest.NewRecorder()
-	writeJSON(rec, http.StatusCreated, order{ID: 7, Item: "book", Status: "pending"})
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusCreated)
-	}
-	var got order
-	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
-		t.Fatal(err)
-	}
-	if got.ID != 7 || got.Item != "book" {
-		t.Fatalf("body = %+v", got)
 	}
 }

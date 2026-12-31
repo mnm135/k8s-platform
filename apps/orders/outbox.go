@@ -16,9 +16,9 @@ const (
 
 	outboxSetupTime = 5 * time.Second
 	outboxBatchTime = 10 * time.Second
-	// Sending stops this long before the end of the batch, to delete the confirmed events and
-	// commit. Without it a slow queue or database would roll back every batch and send it again.
-	outboxCommitTime = 3 * time.Second
+	// Shorter than the batch, to delete the confirmed events and commit. Without it a slow queue
+	// or database would roll back every batch and send it again.
+	outboxSendTime = 7 * time.Second
 )
 
 // outboxPublisher moves events from the outbox table to the queue. It runs in every API
@@ -100,8 +100,7 @@ func (p *outboxPublisher) publish(ctx context.Context) (int, error) {
 func publishBatch(ctx context.Context, db *pgxpool.Pool, publish func(ctx context.Context, orderID int64) error) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, outboxBatchTime)
 	defer cancel()
-	deadline, _ := ctx.Deadline()
-	sendCtx, cancelSend := context.WithDeadline(ctx, deadline.Add(-outboxCommitTime))
+	sendCtx, cancelSend := context.WithTimeout(ctx, outboxSendTime)
 	defer cancelSend()
 
 	var sent []int64
@@ -132,9 +131,6 @@ func publishBatch(ctx context.Context, db *pgxpool.Pool, publish func(ctx contex
 // sendEvents stops at the first failure and returns the IDs of the events sent before it.
 func sendEvents(ctx context.Context, events []outboxEvent, publish func(ctx context.Context, orderID int64) error) (sent []int64, err error) {
 	for _, e := range events {
-		if err = ctx.Err(); err != nil {
-			break
-		}
 		if err = publish(ctx, e.OrderID); err != nil {
 			break
 		}
