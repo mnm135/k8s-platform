@@ -50,7 +50,7 @@ resource "aws_lambda_function" "this" {
   role          = aws_iam_role.this.arn
 
   package_type  = "Image"
-  image_uri     = var.image_uri
+  image_uri     = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${data.aws_region.current.region}.amazonaws.com/notifier:${var.image_tag}"
   architectures = ["arm64"]
   memory_size   = 512
   timeout       = local.timeout_seconds

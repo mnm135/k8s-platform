@@ -19,7 +19,7 @@ override_resource {
 variables {
   name            = "k8s-platform-test"
   event_bus_name  = "k8s-platform-test-orders"
-  image_uri       = "111122223333.dkr.ecr.eu-north-1.amazonaws.com/notifier:sha-0123abc"
+  image_tag       = "sha-0123abc"
   sender          = "orders@dev.example.com"
   recipient       = "customer@example.com"
   alarm_topic_arn = "arn:aws:sns:eu-north-1:111122223333:k8s-platform-test-alerts"
@@ -121,8 +121,13 @@ run "gives_the_function_what_the_code_expects" {
   }
 
   assert {
-    condition     = aws_lambda_function.this.architectures == tolist(["arm64"]) && aws_lambda_function.this.image_uri == var.image_uri
+    condition     = aws_lambda_function.this.architectures == tolist(["arm64"])
     error_message = "CI builds the image for arm64 only."
+  }
+
+  assert {
+    condition     = aws_lambda_function.this.image_uri == "111122223333.dkr.ecr.eu-north-1.amazonaws.com/notifier:sha-0123abc"
+    error_message = "The function must run the given tag from ECR of its own account and region."
   }
 }
 
@@ -219,10 +224,10 @@ run "rejects_an_image_without_a_commit_tag" {
   command = plan
 
   variables {
-    image_uri = "111122223333.dkr.ecr.eu-north-1.amazonaws.com/notifier:latest"
+    image_tag = "latest"
   }
 
-  expect_failures = [var.image_uri]
+  expect_failures = [var.image_tag]
 }
 
 run "rejects_a_recipient_with_a_wildcard" {

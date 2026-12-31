@@ -202,44 +202,36 @@ func TestPublishFailureKeepsUnsentEvents(t *testing.T) {
 }
 
 func TestSlowBatchKeepsWhatWasSent(t *testing.T) {
-	for name, dbDelay := range map[string]time.Duration{"slow queue": 0, "slow queue and database": time.Second} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			db := newTestDB(t)
-			exec(t, db, `INSERT INTO outbox (order_id) SELECT generate_series(1, $1)`, outboxBatch)
-			tx, err := db.Begin(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := tx.Exec(t.Context(), `LOCK TABLE outbox`); err != nil {
-				t.Fatal(err)
-			}
-			time.AfterFunc(dbDelay, func() { _ = tx.Rollback(context.Background()) })
+	db := newTestDB(t)
+	exec(t, db, `INSERT INTO outbox (order_id) VALUES (1), (2)`)
+	tx, err := db.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(t.Context(), `LOCK TABLE outbox`); err != nil {
+		t.Fatal(err)
+	}
+	// The wait for the database must count towards the time to send, or none is left to commit.
+	time.AfterFunc(4*time.Second, func() { _ = tx.Rollback(context.Background()) })
 
-			sent := 0
-			slow := func(ctx context.Context, _ int64) error {
-				select {
-				case <-time.After(150 * time.Millisecond):
-					sent++
-					return nil
-				case <-ctx.Done():
-					return ctx.Err()
-				}
-			}
-			n, err := publishBatch(t.Context(), db, slow)
-			if err != nil || n == 0 || n == outboxBatch {
-				t.Fatalf("publishBatch = %d, %v; want a part of the batch without an error", n, err)
-			}
-			if left := count(t, db, `SELECT count(*) FROM outbox`); left != outboxBatch-n || sent != n {
-				t.Fatalf("left %d, sent %d, reported %d: confirmed events must be deleted", left, sent, n)
-			}
-		})
+	stuckOnSecond := func(ctx context.Context, id int64) error {
+		if id == 1 {
+			return ctx.Err()
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	if n, err := publishBatch(t.Context(), db, stuckOnSecond); n != 1 || err != nil {
+		t.Fatalf("publishBatch = %d, %v; want 1 without an error", n, err)
+	}
+	if left := count(t, db, `SELECT count(*) FROM outbox`); left != 1 {
+		t.Fatalf("left = %d, want 1: the confirmed event must be deleted", left)
 	}
 }
 
 func TestPublisherCrashBeforeCommitSendsAgain(t *testing.T) {
 	db, q := newTestDB(t), newTestQueue(t)
-	createOrder(db)
+	created := decodeOrder(t, createOrder(db))
 	ctx, crash := context.WithCancel(t.Context())
 	crashing := func(ctx context.Context, id int64) error {
 		err := q.Publish(ctx, id)
@@ -262,6 +254,9 @@ func TestPublisherCrashBeforeCommitSendsAgain(t *testing.T) {
 	stop(t, sub)
 	if got := completedOrders(t) - before; got != 1 {
 		t.Fatalf("orders processed = %v, want 1", got)
+	}
+	if got := orderStatus(t, db, created.ID); got != "done" {
+		t.Fatalf("status = %q, want done", got)
 	}
 }
 

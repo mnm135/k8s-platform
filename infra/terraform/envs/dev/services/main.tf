@@ -2,8 +2,6 @@ locals {
   name      = "k8s-platform-dev"
   namespace = "orders-dev"
   sender    = "orders@dev.emazik.dev"
-
-  notifier_image_tag = trimspace(file("${path.module}/notifier.tag"))
 }
 
 data "aws_vpc" "this" {
@@ -57,7 +55,7 @@ module "notifier" {
 
   name           = local.name
   event_bus_name = module.orders_services.event_bus_name
-  image_uri      = "${var.account_id}.dkr.ecr.${local.region}.amazonaws.com/notifier:${local.notifier_image_tag}"
+  image_tag      = trimspace(file("${path.module}/notifier.tag"))
 
   sender    = local.sender
   recipient = var.notification_email

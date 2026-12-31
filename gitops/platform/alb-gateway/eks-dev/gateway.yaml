@@ -14,7 +14,5 @@ spec:
         namespaces:
           from: Selector
           selector:
-            matchExpressions:
-              - key: kubernetes.io/metadata.name
-                operator: In
-                values: [orders-dev]
+            matchLabels:
+              kubernetes.io/metadata.name: orders-dev

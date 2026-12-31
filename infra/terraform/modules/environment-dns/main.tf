@@ -1,5 +1,6 @@
 locals {
-  validation = one(aws_acm_certificate.load_balancer.domain_validation_options)
+  app_hostname = "orders.${var.zone_name}"
+  validation   = one(aws_acm_certificate.load_balancer.domain_validation_options)
 }
 
 resource "aws_route53_zone" "this" {
@@ -16,7 +17,7 @@ resource "aws_route53_zone" "this" {
 resource "aws_acm_certificate" "cloudfront" {
   region = "us-east-1"
 
-  domain_name       = var.app_hostname
+  domain_name       = local.app_hostname
   validation_method = "DNS"
 
   lifecycle {
@@ -25,7 +26,7 @@ resource "aws_acm_certificate" "cloudfront" {
 }
 
 resource "aws_acm_certificate" "load_balancer" {
-  domain_name       = var.app_hostname
+  domain_name       = local.app_hostname
   validation_method = "DNS"
 
   lifecycle {

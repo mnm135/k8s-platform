@@ -16,8 +16,7 @@ mock_provider "aws" {
 }
 
 variables {
-  zone_name    = "dev.example.com"
-  app_hostname = "orders.dev.example.com"
+  zone_name = "dev.example.com"
 }
 
 run "certificates" {
@@ -83,42 +82,11 @@ run "stops_when_only_the_record_name_differs" {
   expect_failures = [aws_route53_record.certificate_validation]
 }
 
-run "rejects_name_without_the_zone" {
-  command = plan
-
-  variables {
-    app_hostname = "orders"
-  }
-
-  expect_failures = [var.app_hostname]
-}
-
-run "rejects_name_outside_the_zone" {
-  command = plan
-
-  variables {
-    app_hostname = "orders.example.com"
-  }
-
-  expect_failures = [var.app_hostname]
-}
-
-run "rejects_name_two_labels_below" {
-  command = plan
-
-  variables {
-    app_hostname = "api.orders.dev.example.com"
-  }
-
-  expect_failures = [var.app_hostname]
-}
-
 run "rejects_trailing_dot" {
   command = plan
 
   variables {
-    zone_name    = "dev.example.com."
-    app_hostname = "orders.dev.example.com."
+    zone_name = "dev.example.com."
   }
 
   expect_failures = [var.zone_name]

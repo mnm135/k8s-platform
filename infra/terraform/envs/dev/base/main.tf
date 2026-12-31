@@ -1,14 +1,11 @@
 locals {
-  hostname = "orders.dev.emazik.dev"
-
   github_oidc_subject_prefix = "repo:mnm135@14141117/k8s-platform@1488690542"
 }
 
 module "dns" {
   source = "../../../modules/environment-dns"
 
-  zone_name    = "dev.emazik.dev"
-  app_hostname = local.hostname
+  zone_name = "dev.emazik.dev"
 }
 
 module "email" {

@@ -52,7 +52,7 @@ run "base" {
   }
 
   assert {
-    condition     = var.orders.route.hostname == local.hostname
+    condition     = var.orders.route.hostname == module.dns.app_hostname
     error_message = "The certificates must be for the hostname in gitops/envs/dev/orders/values-eks.yaml."
   }
 }
@@ -166,7 +166,10 @@ run "services" {
   }
 
   assert {
-    condition     = var.listener.allowedRoutes.namespaces.selector.matchExpressions[0].values[0] == local.namespace
+    condition = var.listener.allowedRoutes.namespaces == {
+      from     = "Selector"
+      selector = { matchLabels = { "kubernetes.io/metadata.name" = local.namespace } }
+    }
     error_message = "gitops/platform/alb-gateway/eks-dev/gateway.yaml must allow routes from the namespace of the application."
   }
 

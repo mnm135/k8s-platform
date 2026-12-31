@@ -34,7 +34,7 @@ jobs:
     uses: ./.github/workflows/terraform-stack.yaml
     with:
       stack: foundation
-      environment: aws-foundation
+      apply_environment: aws-foundation
     secrets:
       AWS_ACCOUNT_ID: ${{ secrets.AWS_MANAGEMENT_ACCOUNT_ID }}
       TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
@@ -46,7 +46,7 @@ jobs:
     uses: ./.github/workflows/terraform-stack.yaml
     with:
       stack: envs/dev/base
-      environment: aws-dev
+      apply_environment: aws-dev
     secrets:
       AWS_ACCOUNT_ID: ${{ secrets.AWS_DEV_ACCOUNT_ID }}
       STATE_ACCOUNT_ID: ${{ secrets.AWS_MANAGEMENT_ACCOUNT_ID }}
@@ -60,8 +60,6 @@ jobs:
     uses: ./.github/workflows/terraform-stack.yaml
     with:
       stack: envs/dev/network
-      environment: aws-dev
-      apply: false
     secrets:
       AWS_ACCOUNT_ID: ${{ secrets.AWS_DEV_ACCOUNT_ID }}
       STATE_ACCOUNT_ID: ${{ secrets.AWS_MANAGEMENT_ACCOUNT_ID }}
@@ -74,8 +72,6 @@ jobs:
     uses: ./.github/workflows/terraform-stack.yaml
     with:
       stack: envs/dev/eks
-      environment: aws-dev
-      apply: false
     secrets:
       AWS_ACCOUNT_ID: ${{ secrets.AWS_DEV_ACCOUNT_ID }}
       STATE_ACCOUNT_ID: ${{ secrets.AWS_MANAGEMENT_ACCOUNT_ID }}
@@ -87,7 +83,7 @@ jobs:
     uses: ./.github/workflows/terraform-stack.yaml
     with:
       stack: envs/prod/base
-      environment: aws-prod
+      apply_environment: aws-prod
     secrets:
       AWS_ACCOUNT_ID: ${{ secrets.AWS_PROD_ACCOUNT_ID }}
       STATE_ACCOUNT_ID: ${{ secrets.AWS_MANAGEMENT_ACCOUNT_ID }}

@@ -22,25 +22,6 @@ func completedOrders(t *testing.T) uint64 {
 	return m.GetHistogram().GetSampleCount()
 }
 
-func TestDuplicateMessageIsHarmless(t *testing.T) {
-	db, q := newTestDB(t), newTestQueue(t)
-	created := createPublishedOrder(t, db, q)
-	if err := q.Publish(t.Context(), created.ID); err != nil {
-		t.Fatal(err)
-	}
-
-	completed := completedOrders(t)
-	sub := consume(t, q, processOrder(db, 0, logEvent))
-	eventually(t, "queue empty", func() bool { return queueLength(t, q) == 0 })
-	stop(t, sub)
-	if got := completedOrders(t) - completed; got != 1 {
-		t.Fatalf("orders_completion_seconds has %d new observations, want 1", got)
-	}
-	if got := orderStatus(t, db, created.ID); got != "done" {
-		t.Fatalf("status = %q, want done", got)
-	}
-}
-
 func TestFailedMessageIsRedeliveredWithDelay(t *testing.T) {
 	q := connectQueue(t, fmt.Sprintf("test-%d", testID.Add(1)))
 	// Far longer than the first delay, so a redelivery after AckWait cannot pass for it.

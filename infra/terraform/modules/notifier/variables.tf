@@ -8,13 +8,13 @@ variable "event_bus_name" {
   type        = string
 }
 
-variable "image_uri" {
-  description = "Image of the function in ECR of the same account and region, with its tag."
+variable "image_tag" {
+  description = "Tag of the notifier image in ECR of the same account and region."
   type        = string
 
   validation {
-    condition     = can(regex("^[0-9]{12}\\.dkr\\.ecr\\.[a-z0-9-]+\\.amazonaws\\.com/notifier:sha-[0-9a-f]{7}$", var.image_uri))
-    error_message = "image_uri must be the notifier image in ECR with a sha-<commit> tag."
+    condition     = can(regex("^sha-[0-9a-f]{7}$", var.image_tag))
+    error_message = "image_tag must be sha-<first 7 characters of the commit>."
   }
 }
 
