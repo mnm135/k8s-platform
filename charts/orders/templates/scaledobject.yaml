@@ -1,8 +1,8 @@
 {{- with .Values.worker.autoscaling }}
 {{- /*
 KEDA polls the queue for the number of orders waiting for the worker (on SQS also those being
-processed) and drives an HPA it creates: replicas = ceil(waiting / lagThreshold), within
-minReplicas..maxReplicas. Scaling from and to zero is done by KEDA itself.
+processed) and drives an HPA it creates: replicas = ceil(waiting / lagThreshold), up to
+maxReplicas. Scaling from and to zero is done by KEDA itself.
 */}}
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
@@ -13,10 +13,10 @@ metadata:
 spec:
   scaleTargetRef:
     name: {{ $.Release.Name }}-worker
-  minReplicaCount: {{ .minReplicas }}
+  minReplicaCount: 0
   maxReplicaCount: {{ .maxReplicas }}
-  pollingInterval: {{ .pollingInterval }}
-  cooldownPeriod: {{ .cooldownPeriod }}
+  pollingInterval: 10
+  cooldownPeriod: 120
   triggers:
     {{- if eq $.Values.queue.driver "nats" }}
     - type: nats-jetstream

@@ -13,10 +13,10 @@ metadata:
     argocd.argoproj.io/sync-wave: "-2"
 spec:
   imageName: {{ .Values.postgres.image.repository }}:{{ .Values.postgres.image.tag }}
-  instances: {{ .Values.postgres.instances }}
-  enablePDB: {{ gt (int .Values.postgres.instances) 1 }}
+  instances: 1
+  enablePDB: false
   storage:
-    size: {{ .Values.postgres.storageSize }}
+    size: 1Gi
   resources:
     {{- toYaml .Values.postgres.resources | nindent 4 }}
   bootstrap:

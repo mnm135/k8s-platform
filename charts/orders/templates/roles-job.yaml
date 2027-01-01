@@ -1,0 +1,63 @@
+{{- if .Values.externalDatabase.enabled }}
+{{- $db := include "orders.dbName" . }}
+# Creates the database users of the other pods.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-roles
+  labels:
+    {{- include "orders.labels" . | nindent 4 }}
+    app.kubernetes.io/component: roles
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        {{- include "orders.selector" (dict "root" . "component" "roles") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "orders.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: roles
+          image: {{ include "orders.image" . | quote }}
+          env:
+            - name: MODE
+              value: roles
+            - name: DATABASE_URL_FILE
+              value: /etc/orders/database/master
+            - name: MIGRATOR_DATABASE_URL_FILE
+              value: /etc/orders/database/migrator
+            - name: APP_DATABASE_URL_FILE
+              value: /etc/orders/database/app
+          volumeMounts:
+            - { name: database, mountPath: /etc/orders/database, readOnly: true }
+          resources:
+            {{- toYaml .Values.migrations.resources | nindent 12 }}
+          securityContext:
+            {{- include "orders.securityContext" . | nindent 12 }}
+      volumes:
+        - name: database
+          projected:
+            sources:
+              - secret:
+                  name: {{ $db }}-master
+                  items:
+                    - { key: uri, path: master }
+              - secret:
+                  name: {{ $db }}-migrator
+                  items:
+                    - { key: uri, path: migrator }
+              - secret:
+                  name: {{ $db }}-app
+                  items:
+                    - { key: uri, path: app }
+              - configMap:
+                  name: {{ $db }}-ca
+{{- end }}

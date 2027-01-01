@@ -19,5 +19,5 @@ spec:
         name: cpu
         target:
           type: Utilization
-          averageUtilization: {{ .targetCPUUtilization }}
+          averageUtilization: 70
 {{- end }}

@@ -1,0 +1,40 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-migrate
+  labels:
+    {{- include "orders.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        {{- include "orders.selector" (dict "root" . "component" "migrate") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "orders.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "orders.image" . | quote }}
+          env:
+            - name: MODE
+              value: migrate
+            - name: DATABASE_URL_FILE
+              value: /etc/orders/database/uri
+          volumeMounts:
+            - { name: database, mountPath: /etc/orders/database, readOnly: true }
+          resources:
+            {{- toYaml .Values.migrations.resources | nindent 12 }}
+          securityContext:
+            {{- include "orders.securityContext" . | nindent 12 }}
+      volumes:
+        {{- $user := ternary "migrator" "app" .Values.externalDatabase.enabled }}
+        {{- include "orders.dbVolume" (dict "root" . "user" $user) | nindent 8 }}
