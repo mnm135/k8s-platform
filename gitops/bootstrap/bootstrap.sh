@@ -6,14 +6,13 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
-cluster="${1:-}"
-context="${2:-}"
-# The context has to fit the cluster, so one cluster never gets the root of another.
-case "${cluster}:${context}" in
-  local:kind-?*) ;;
-  eks-dev: | eks-dev:eks-dev) context="eks-dev" ;;
+context="${1:-}"
+# The context decides the cluster, so one cluster never gets the root of another.
+case "$context" in
+  kind-?*) cluster=local ;;
+  eks-dev) cluster=eks-dev ;;
   *)
-    echo "usage: $0 local <kind context> | eks-dev" >&2
+    echo "usage: $0 <kind context> | eks-dev" >&2
     exit 64
     ;;
 esac
@@ -24,6 +23,20 @@ version=$(yq -e '.spec.sources[] | select(.chart == "argo-cd") | .targetRevision
 
 k() { kubectl --context "$context" "$@"; }
 h() { helm --kube-context "$context" "$@"; }
+
+refresh_applications() {
+  local stale i
+  # The controller removes the annotation once it has compared the Application again.
+  k -n argocd annotate applications --all argocd.argoproj.io/refresh=normal --overwrite >/dev/null
+  for ((i = 0; i < 60; i++)); do
+    stale=$(k -n argocd get applications \
+      -o jsonpath='{range .items[*]}{.metadata.annotations.argocd\.argoproj\.io/refresh}{end}')
+    [ -n "$stale" ] || return 0
+    sleep 5
+  done
+  echo "Argo CD did not refresh its Applications within 5 minutes." >&2
+  exit 1
+}
 
 deployed=$(h list -n argocd --deployed -q)
 if grep -qx argocd <<<"$deployed"; then
@@ -55,18 +68,7 @@ done
 k apply -f "gitops/bootstrap/${cluster}.yaml"
 
 if [ "$restored" = true ]; then
-  # The controller removes the annotation once it has compared the Application again.
-  k -n argocd annotate applications --all argocd.argoproj.io/refresh=normal --overwrite >/dev/null
-  for ((i = 0; i < 60; i++)); do
-    stale=$(k -n argocd get applications \
-      -o jsonpath='{range .items[*]}{.metadata.annotations.argocd\.argoproj\.io/refresh}{end}')
-    [ -n "$stale" ] || break
-    sleep 5
-  done
-  [ -z "$stale" ] || {
-    echo "Argo CD did not refresh its Applications within 5 minutes." >&2
-    exit 1
-  }
+  refresh_applications
 fi
 
 k -n argocd wait application/root --for=jsonpath='{.status.operationState.phase}'=Succeeded --timeout=1200s

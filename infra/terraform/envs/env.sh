@@ -19,8 +19,8 @@ esac
 cluster="k8s-platform-${env}"
 context="eks-${env}"
 export AWS_REGION="eu-north-1"
-KUBECONFIG="$(git rev-parse --show-toplevel)/.local/kubeconfig-${env}"
-export KUBECONFIG
+repo_root=$(git rev-parse --show-toplevel)
+export KUBECONFIG="${repo_root}/.local/kubeconfig-${env}"
 
 read -r account_id caller_arn < <(aws sts get-caller-identity --query '[Account,Arn]' --output text) || {
   echo "No valid AWS session (aws sso login / AWS_PROFILE?)." >&2
@@ -81,7 +81,7 @@ register_cluster() {
       .annotations.ecr_registry = strenv(REGISTRY) |
       .annotations.orders_database_host = strenv(HOST) |
       .annotations.orders_database_master_secret_name = strenv(MASTER))
-    ' ../../../gitops/bootstrap/eks-cluster.yaml |
+    ' "${repo_root}/gitops/bootstrap/eks-cluster.yaml" |
     k apply --server-side --field-manager=k8s-platform-env -f -
 }
 
@@ -169,7 +169,7 @@ case "$command" in
     for stack in network eks services; do run_stack "$stack" apply; done
     write_kubeconfig
     register_cluster
-    ../../../gitops/bootstrap/bootstrap.sh "$context"
+    "${repo_root}/gitops/bootstrap/bootstrap.sh" "$context"
     aws elbv2 wait load-balancer-available --names "$cluster"
     run_stack edge apply
     upload_frontend
