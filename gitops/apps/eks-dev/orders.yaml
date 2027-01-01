@@ -1,4 +1,4 @@
-# The annotations come from the cluster Secret that env.sh writes (ADR 0037).
+# The annotations come from the cluster Secret that infra/terraform/envs/env.sh writes.
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
@@ -57,8 +57,6 @@ spec:
         automated:
           prune: true
           selfHeal: true
-        syncOptions:
-          - CreateNamespace=true
         retry:
           limit: 5
           backoff: { duration: 10s, factor: 2, maxDuration: 3m }

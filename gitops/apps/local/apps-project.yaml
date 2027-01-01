@@ -16,6 +16,3 @@ spec:
       namespace: orders-dev
     - server: https://kubernetes.default.svc
       namespace: orders-prod
-  clusterResourceWhitelist:
-    - group: ""
-      kind: Namespace
