@@ -32,7 +32,6 @@ module "eks_cluster" {
   kubernetes_version       = "1.36"
   node_ami_release_version = local.node_ami_release_version
   addon_versions = {
-    aws_ebs_csi_driver     = "v1.70.0-eksbuild.1"
     coredns                = "v1.14.7-eksbuild.42"
     eks_pod_identity_agent = "v1.4.1-eksbuild.3"
     kube_proxy             = "v1.36.0-eksbuild.71"

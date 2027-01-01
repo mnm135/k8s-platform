@@ -11,4 +11,3 @@ resources:
   - karpenter.yaml
   - network-baseline.yaml
   - orders.yaml
-  - storage.yaml

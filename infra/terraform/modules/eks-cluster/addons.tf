@@ -17,8 +17,8 @@ locals {
         }
       })
       pod_identity_association = [{
-        role_arn        = aws_iam_role.addon["vpc-cni"].arn
-        service_account = local.addon_roles["vpc-cni"].service_account
+        role_arn        = aws_iam_role.vpc_cni.arn
+        service_account = "aws-node"
       }]
     }
     kube-proxy = {
@@ -27,29 +27,8 @@ locals {
     coredns = {
       addon_version = var.addon_versions.coredns
     }
-    aws-ebs-csi-driver = {
-      addon_version = var.addon_versions.aws_ebs_csi_driver
-      configuration_values = jsonencode({
-        controller = { extraVolumeTags = local.volume_tags }
-      })
-      pod_identity_association = [{
-        role_arn        = aws_iam_role.addon["aws-ebs-csi-driver"].arn
-        service_account = local.addon_roles["aws-ebs-csi-driver"].service_account
-      }]
-    }
     metrics-server = {
       addon_version = var.addon_versions.metrics_server
-    }
-  }
-
-  addon_roles = {
-    vpc-cni = {
-      service_account = "aws-node"
-      policy          = "AmazonEKS_CNI_Policy"
-    }
-    aws-ebs-csi-driver = {
-      service_account = "ebs-csi-controller-sa"
-      policy          = "AmazonEBSCSIDriverPolicyV2"
     }
   }
 }
@@ -71,17 +50,13 @@ data "aws_iam_policy_document" "pod_identity" {
   }
 }
 
-resource "aws_iam_role" "addon" {
-  for_each = local.addon_roles
-
-  name               = "${var.name}-${each.key}"
-  description        = "EKS add-on ${each.key} of ${var.name}, assumed through Pod Identity."
+resource "aws_iam_role" "vpc_cni" {
+  name               = "${var.name}-vpc-cni"
+  description        = "EKS add-on vpc-cni of ${var.name}, assumed through Pod Identity."
   assume_role_policy = data.aws_iam_policy_document.pod_identity.json
 }
 
-resource "aws_iam_role_policy_attachment" "addon" {
-  for_each = local.addon_roles
-
-  role       = aws_iam_role.addon[each.key].name
-  policy_arn = "arn:aws:iam::aws:policy/${each.value.policy}"
+resource "aws_iam_role_policy_attachment" "vpc_cni" {
+  role       = aws_iam_role.vpc_cni.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy"
 }

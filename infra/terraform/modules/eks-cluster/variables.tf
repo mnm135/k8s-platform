@@ -26,7 +26,6 @@ variable "node_ami_release_version" {
 variable "addon_versions" {
   description = "Exact add-on versions. Defaults for a Kubernetes version: aws eks describe-addon-versions."
   type = object({
-    aws_ebs_csi_driver     = string
     coredns                = string
     eks_pod_identity_agent = string
     kube_proxy             = string

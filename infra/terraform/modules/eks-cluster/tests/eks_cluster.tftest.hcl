@@ -42,7 +42,6 @@ variables {
   kubernetes_version       = "1.36"
   node_ami_release_version = "1.36.8-20261220"
   addon_versions = {
-    aws_ebs_csi_driver     = "v1.0.0-eksbuild.1"
     coredns                = "v1.0.0-eksbuild.1"
     eks_pod_identity_agent = "v1.0.0-eksbuild.1"
     kube_proxy             = "v1.0.0-eksbuild.1"
@@ -64,11 +63,6 @@ run "creates_the_cluster" {
     condition     = module.eks.cluster_version == "1.36"
     error_message = "The control plane must run the requested version."
   }
-
-  assert {
-    condition     = toset(keys(aws_iam_role.addon)) == toset(["vpc-cni", "aws-ebs-csi-driver"])
-    error_message = "Only the add-ons that call AWS APIs get a role."
-  }
 }
 
 run "tags_what_terraform_does_not_create" {
@@ -81,14 +75,6 @@ run "tags_what_terraform_does_not_create" {
       local.node_tags["env"] == "test"
     )
     error_message = "Nodes need a name with the cluster in it and the cost allocation tags."
-  }
-
-  assert {
-    condition = jsondecode(local.addons["aws-ebs-csi-driver"].configuration_values).controller.extraVolumeTags == {
-      project = "test"
-      env     = "test"
-    }
-    error_message = "Volumes of claims need the cost allocation tags, without managed-by and stack."
   }
 }
 
