@@ -46,7 +46,7 @@ jobs:
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       commit: ${{ steps.version.outputs.commit }}
-      digest: ${{ steps.digest.outputs.digest }}
+      digest: ${{ steps.published.outputs.digest || steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,24 +69,16 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Already published?
-        id: exists
+        id: published
         env:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
-          # Only a clear "not found" starts a build: after any other registry error a
-          # rebuild would overwrite a tag that an environment may already run.
-          if out=$(docker buildx imagetools inspect "${IMAGE}:${TAG}" 2>&1); then
-            echo "published=true" >> "$GITHUB_OUTPUT"
-            echo "${IMAGE}:${TAG} already exists, skipping the build."
-          elif grep -qF "${IMAGE}:${TAG}: not found" <<<"$out"; then
-            echo "published=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "$out"
-            echo "::error::Cannot tell whether ${IMAGE}:${TAG} exists; run the job again."
-            exit 1
-          fi
+          digest=$(.github/scripts/release/ghcr-digest.sh "${IMAGE}:${TAG}")
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+          echo "${IMAGE}:${TAG}: ${digest:-not published yet}"
       - name: docker build and push
-        if: steps.exists.outputs.published == 'false'
+        id: build
+        if: steps.published.outputs.digest == ''
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ env.CONTEXT }}
@@ -100,14 +92,6 @@ jobs:
             org.opencontainers.image.version=${{ steps.version.outputs.tag }}
           cache-from: type=gha,scope=${{ inputs.name }}
           cache-to: type=gha,scope=${{ inputs.name }},mode=max
-      - name: Image digest
-        id: digest
-        env:
-          TAG: ${{ steps.version.outputs.tag }}
-        run: |
-          digest=$(docker buildx imagetools inspect "${IMAGE}:${TAG}" --format '{{.Manifest.Digest}}')
-          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
-          echo "${IMAGE}:${TAG}@${digest}"
 
   publish-ecr:
     name: publish (ECR, ${{ matrix.env }})
@@ -115,6 +99,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
+      contents: read
       id-token: write
       packages: read
     strategy:
@@ -127,6 +112,9 @@ jobs:
       TAG: ${{ needs.publish.outputs.tag }}
       DIGEST: ${{ needs.publish.outputs.digest }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Account of the environment
         env:
           TARGET_ENV: ${{ matrix.env }}
@@ -149,26 +137,5 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Copy the image from GHCR
-        run: |
-          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::unexpected digest '${DIGEST}'"; exit 1; }
-          ecr_digest() {
-            aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids "imageTag=${TAG}" \
-              --query 'imageDetails[0].imageDigest' --output text
-          }
-          if out=$(ecr_digest 2>&1); then
-            echo "${ECR_REPOSITORY}:${TAG} already exists, skipping the copy."
-          elif grep -qF ImageNotFoundException <<<"$out"; then
-            # The same digest in ECR: without the flag a single-platform image would get an index around it.
-            docker buildx imagetools create --prefer-index=false --tag "${REGISTRY}/${ECR_REPOSITORY}:${TAG}" "${IMAGE}@${DIGEST}"
-            out=$(ecr_digest)
-          else
-            echo "$out"
-            echo "::error::Cannot tell whether ${ECR_REPOSITORY}:${TAG} exists; run the job again."
-            exit 1
-          fi
-          if [ "$out" != "$DIGEST" ]; then
-            echo "::error::${ECR_REPOSITORY}:${TAG} is ${out} in ECR but ${DIGEST} in GHCR."
-            exit 1
-          fi
-          echo "${ECR_REPOSITORY}:${TAG}@${DIGEST}"
+      - name: Copy the image from GHCR to ECR
+        run: .github/scripts/release/copy-to-ecr.sh

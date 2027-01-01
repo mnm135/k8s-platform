@@ -129,6 +129,10 @@ test-notifier: ## Lint and test the notifier Lambda inside its base image, then 
 test-terraform-filters: ## Run the regression tests of the filter and report for published Terraform plans
 	.github/scripts/terraform/test.sh
 
+.PHONY: test-release-scripts
+test-release-scripts: ## Test the scripts that check GHCR and copy images to ECR, with mocked docker and aws
+	.github/scripts/release/test.sh
+
 .PHONY: test-terraform
 test-terraform: ## Test the Terraform modules and their agreement with gitops against a mocked AWS provider (no account needed)
 	@set -e; for dir in $(TERRAFORM_TEST_DIRS); do \

@@ -41,7 +41,7 @@
   ],
   "packageRules": [
     {
-      "description": "The orders image and chart are released by CI and promoted by pull request (bump-dev job in ci.yaml)",
+      "description": "The orders image and chart are released by CI and promoted by pull request (bump-orders-dev job in ci.yaml)",
       "matchPackageNames": ["ghcr.io/mnm135/**"],
       "enabled": false
     },

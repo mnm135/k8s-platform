@@ -67,10 +67,10 @@ jobs:
           IMAGE_REF: ${{ env.IMAGE }}:${{ steps.release.outputs.to_tag }}
           CHART_REF: ${{ env.CHART }}:${{ steps.release.outputs.to_chart }}
         run: |
-          digest=$(docker buildx imagetools inspect "$IMAGE_REF" --format '{{.Manifest.Digest}}')
-          chart_digest=$(docker buildx imagetools inspect "$CHART_REF" --format '{{.Manifest.Digest}}')
-          echo "image=${IMAGE_REF}@${digest:?}" | tee -a "$GITHUB_OUTPUT"
-          echo "chart=${CHART_REF}@${chart_digest:?}" | tee -a "$GITHUB_OUTPUT"
+          digest=$(.github/scripts/release/ghcr-digest.sh "$IMAGE_REF")
+          chart_digest=$(.github/scripts/release/ghcr-digest.sh "$CHART_REF")
+          echo "image=${IMAGE_REF}@${digest:?the image is not in GHCR}" | tee -a "$GITHUB_OUTPUT"
+          echo "chart=${CHART_REF}@${chart_digest:?the chart is not in GHCR}" | tee -a "$GITHUB_OUTPUT"
 
       - uses: ./.github/actions/bump-pull-request
         if: steps.release.outputs.changed == 'true'

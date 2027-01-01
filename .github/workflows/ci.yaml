@@ -17,7 +17,7 @@ concurrency:
 env:
   IMAGE: ghcr.io/${{ github.repository }}/orders
   CHART_DIR: charts/orders
-  CHART_REPO: oci://ghcr.io/${{ github.repository }}/charts
+  CHART_REPO: ghcr.io/${{ github.repository }}/charts
   DEV_CONFIG: gitops/envs/dev/orders/config.yaml
   DEV_NOTIFIER_TAG: infra/terraform/envs/dev/services/notifier.tag
 
@@ -37,6 +37,8 @@ env:
   TFLINT_VERSION: v0.66.0
 
 jobs:
+  # Verification
+
   go:
     name: go (lint, test)
     runs-on: ubuntu-24.04
@@ -110,6 +112,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
       - name: make test-terraform-filters
         run: make test-terraform-filters
+      - name: make test-release-scripts
+        run: make test-release-scripts
       - name: make test-terraform
         run: make test-terraform
       - name: Chart version bumped when the chart changed
@@ -180,8 +184,10 @@ jobs:
       - name: make test-notifier
         run: make test-notifier
 
-  publish:
-    name: publish
+  # Orders release
+
+  publish-orders-image:
+    name: publish orders image
     needs: [go, manifests, secrets, image]
     if: &publish_on_main github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     permissions:
@@ -197,27 +203,8 @@ jobs:
       AWS_DEV_ACCOUNT_ID: ${{ secrets.AWS_DEV_ACCOUNT_ID }}
       AWS_PROD_ACCOUNT_ID: ${{ secrets.AWS_PROD_ACCOUNT_ID }}
 
-  publish-notifier:
-    name: publish notifier
-    needs: [notifier, manifests, secrets]
-    if: *publish_on_main
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-    uses: ./.github/workflows/publish-image.yaml
-    with:
-      name: notifier
-      # Lambda takes neither a multi-arch image nor attestations, which make an index too.
-      platforms: linux/arm64
-      attestations: false
-      runner: ubuntu-24.04-arm
-    secrets:
-      AWS_DEV_ACCOUNT_ID: ${{ secrets.AWS_DEV_ACCOUNT_ID }}
-      AWS_PROD_ACCOUNT_ID: ${{ secrets.AWS_PROD_ACCOUNT_ID }}
-
-  publish-chart:
-    name: publish chart (GHCR)
+  publish-orders-chart:
+    name: publish orders chart (GHCR)
     needs: [go, manifests, secrets, image]
     if: *publish_on_main
     runs-on: ubuntu-24.04
@@ -238,30 +225,26 @@ jobs:
         id: version
         run: echo "version=$(yq '.version' "${CHART_DIR}/Chart.yaml")" >> "$GITHUB_OUTPUT"
       - name: Log in to GHCR
-        env:
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ACTOR: ${{ github.actor }}
-        run: echo "$TOKEN" | helm registry login ghcr.io --username "$ACTOR" --password-stdin
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Already published?
-        id: exists
+        id: published
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          if out=$(helm show chart "${CHART_REPO}/orders" --version "$VERSION" 2>&1); then
-            echo "published=true" >> "$GITHUB_OUTPUT"
-            echo "${CHART_REPO}/orders:${VERSION} already exists, skipping the push."
-          elif grep -qiE 'not found|name unknown|manifest unknown' <<<"$out"; then
-            echo "published=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "$out"; exit 1
-          fi
+          digest=$(.github/scripts/release/ghcr-digest.sh "${CHART_REPO}/orders:${VERSION}")
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+          echo "${CHART_REPO}/orders:${VERSION}: ${digest:-not published yet}"
       - name: helm package and push
-        if: steps.exists.outputs.published == 'false'
+        if: steps.published.outputs.digest == ''
         run: |
           helm package "$CHART_DIR" --destination dist
           for delay in 0 15 30; do
             sleep "$delay"
-            if helm push dist/orders-*.tgz "$CHART_REPO"; then
+            if helm push dist/orders-*.tgz "oci://${CHART_REPO}"; then
               exit 0
             fi
             echo "::warning::helm push failed."
@@ -269,9 +252,9 @@ jobs:
           echo "::error::helm push failed after 3 attempts."
           exit 1
 
-  bump-dev:
-    name: bump dev (pull request)
-    needs: [publish, publish-chart]
+  bump-orders-dev:
+    name: bump orders dev (pull request)
+    needs: [publish-orders-image, publish-orders-chart]
     runs-on: ubuntu-24.04
     environment: release # holds the release bot key, main only
     timeout-minutes: 10
@@ -281,8 +264,8 @@ jobs:
           persist-credentials: false
       - name: Point dev at the image and the chart
         env:
-          TAG: ${{ needs.publish.outputs.tag }}
-          CHART_VERSION: ${{ needs.publish-chart.outputs.version }}
+          TAG: ${{ needs.publish-orders-image.outputs.tag }}
+          CHART_VERSION: ${{ needs.publish-orders-chart.outputs.version }}
         run: yq -i '.chartVersion = strenv(CHART_VERSION) | .imageTag = strenv(TAG)' "$DEV_CONFIG"
       - uses: ./.github/actions/bump-pull-request
         with:
@@ -291,22 +274,43 @@ jobs:
           path: ${{ env.DEV_CONFIG }}
           branch: release/orders-dev
           auto-merge: "true"
-          title: "deploy orders ${{ needs.publish.outputs.tag }} (chart ${{ needs.publish-chart.outputs.version }}) to dev"
+          title: "deploy orders ${{ needs.publish-orders-image.outputs.tag }} (chart ${{ needs.publish-orders-chart.outputs.version }}) to dev"
           body: |
-            Points the dev environment at the image built from ${{ needs.publish.outputs.commit }}
+            Points the dev environment at the image built from ${{ needs.publish-orders-image.outputs.commit }}
             and at the chart version from `main`.
 
-            - Image: `${{ env.IMAGE }}:${{ needs.publish.outputs.tag }}`
-            - Digest: `${{ needs.publish.outputs.digest }}`
-            - Chart: `${{ env.CHART_REPO }}/orders:${{ needs.publish-chart.outputs.version }}`
+            - Image: `${{ env.IMAGE }}:${{ needs.publish-orders-image.outputs.tag }}`
+            - Digest: `${{ needs.publish-orders-image.outputs.digest }}`
+            - Chart: `oci://${{ env.CHART_REPO }}/orders:${{ needs.publish-orders-chart.outputs.version }}`
             - Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
             Merges automatically once the required checks pass; Argo CD then syncs `orders-dev`.
             To promote to production, run the `promote` workflow once dev is verified.
 
+  # Notifier release
+
+  publish-notifier-image:
+    name: publish notifier image
+    needs: [notifier, manifests, secrets]
+    if: *publish_on_main
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: ./.github/workflows/publish-image.yaml
+    with:
+      name: notifier
+      # Lambda takes neither a multi-arch image nor attestations, which make an index too.
+      platforms: linux/arm64
+      attestations: false
+      runner: ubuntu-24.04-arm
+    secrets:
+      AWS_DEV_ACCOUNT_ID: ${{ secrets.AWS_DEV_ACCOUNT_ID }}
+      AWS_PROD_ACCOUNT_ID: ${{ secrets.AWS_PROD_ACCOUNT_ID }}
+
   bump-notifier-dev:
     name: bump notifier dev (pull request)
-    needs: publish-notifier
+    needs: publish-notifier-image
     runs-on: ubuntu-24.04
     environment: release # holds the release bot key, main only
     timeout-minutes: 10
@@ -316,7 +320,7 @@ jobs:
           persist-credentials: false
       - name: Point dev at the image
         env:
-          TAG: ${{ needs.publish-notifier.outputs.tag }}
+          TAG: ${{ needs.publish-notifier-image.outputs.tag }}
         run: printf '%s\n' "$TAG" > "$DEV_NOTIFIER_TAG"
       - uses: ./.github/actions/bump-pull-request
         with:
@@ -325,11 +329,11 @@ jobs:
           path: ${{ env.DEV_NOTIFIER_TAG }}
           branch: release/notifier-dev
           auto-merge: "true"
-          title: "deploy notifier ${{ needs.publish-notifier.outputs.tag }} to dev"
+          title: "deploy notifier ${{ needs.publish-notifier-image.outputs.tag }} to dev"
           body: |
-            Points the notifier Lambda of dev at the image built from ${{ needs.publish-notifier.outputs.commit }}.
+            Points the notifier Lambda of dev at the image built from ${{ needs.publish-notifier-image.outputs.commit }}.
 
-            - Digest: `${{ needs.publish-notifier.outputs.digest }}`
+            - Digest: `${{ needs.publish-notifier-image.outputs.digest }}`
             - Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
             Merges automatically once the required checks pass. The function changes with the next `make aws-up ENV=dev`.
