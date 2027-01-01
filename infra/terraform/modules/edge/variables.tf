@@ -24,18 +24,17 @@ variable "certificate_arn" {
 }
 
 variable "load_balancer" {
-  description = "Internal ALB behind /api/*: ARN and its suffix (the CloudWatch dimension), DNS name, VPC and the security group that decides who may connect."
+  description = "Internal ALB behind /api/*: ARN and its suffix (the CloudWatch dimension), DNS name and VPC."
   type = object({
-    arn               = string
-    arn_suffix        = string
-    dns_name          = string
-    vpc_id            = string
-    security_group_id = string
+    arn        = string
+    arn_suffix = string
+    dns_name   = string
+    vpc_id     = string
   })
 }
 
-variable "frontend_bucket_name" {
-  description = "Globally unique name of the bucket with the static frontend."
+variable "load_balancer_security_group_id" {
+  description = "Security group of the load balancer. The module opens it to CloudFront only."
   type        = string
 }
 

@@ -27,8 +27,3 @@ variable "nat_gateway_per_az" {
   description = "true: one NAT gateway per zone (prod). false: one shared NAT gateway in the first zone (dev), cheaper but a single point of failure for outbound traffic."
   type        = bool
 }
-
-variable "flow_logs_bucket_name" {
-  description = "Name of the S3 bucket for VPC Flow Logs (globally unique)."
-  type        = string
-}

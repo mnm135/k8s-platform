@@ -7,7 +7,7 @@ resource "aws_s3_bucket" "flow_logs" {
   #checkov:skip=CKV_AWS_21:Logs are written once and expire after days; versions would only slow down destroy.
   #checkov:skip=CKV2_AWS_62:No consumer for event notifications on log writes.
 
-  bucket = var.flow_logs_bucket_name
+  bucket = "${var.name}-flow-logs-${data.aws_caller_identity.current.account_id}"
 
   # The stack is destroyed after every session, with the logs in it.
   force_destroy = true

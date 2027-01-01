@@ -22,6 +22,7 @@ variables {
   image_tag       = "sha-0123abc"
   sender          = "orders@dev.example.com"
   recipient       = "customer@example.com"
+  send_emails     = true
   alarm_topic_arn = "arn:aws:sns:eu-north-1:111122223333:k8s-platform-test-alerts"
 }
 
@@ -44,10 +45,10 @@ run "takes_only_finished_orders_from_the_bus" {
   }
 }
 
-run "sends_emails_by_default" {
+run "switch_lets_the_emails_through" {
   assert {
     condition     = aws_cloudwatch_event_rule.order_completed.state == "ENABLED"
-    error_message = "Without the switch the events must reach the queue."
+    error_message = "With send_emails = true the events must reach the queue."
   }
 }
 

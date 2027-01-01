@@ -30,6 +30,7 @@ variables {
   deletion_protection      = false
   retain_backups           = false
   apply_immediately        = true
+  password_versions        = { migrator = 1, app = 1 }
   ready_event_target_ids   = []
   alarm_topic_arn          = "arn:aws:sns:eu-north-1:111122223333:k8s-platform-test-alerts"
 }

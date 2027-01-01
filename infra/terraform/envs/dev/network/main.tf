@@ -11,6 +11,4 @@ module "network" {
   azs      = ["eu-north-1a", "eu-north-1b"]
 
   nat_gateway_per_az = false
-
-  flow_logs_bucket_name = "${local.name}-flow-logs-${var.account_id}"
 }

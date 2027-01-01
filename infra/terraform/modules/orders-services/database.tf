@@ -1,3 +1,7 @@
+locals {
+  postgres_family = "postgres${split(".", var.engine_version)[0]}"
+}
+
 resource "aws_db_subnet_group" "this" {
   name        = local.name
   description = "Isolated subnets of ${var.name}"
@@ -22,9 +26,9 @@ resource "aws_vpc_security_group_ingress_rule" "database" {
 }
 
 resource "aws_db_parameter_group" "this" {
-  name        = "${local.name}-postgres${split(".", var.engine_version)[0]}"
+  name        = "${local.name}-${local.postgres_family}"
   description = "PostgreSQL of ${local.name}"
-  family      = "postgres${split(".", var.engine_version)[0]}"
+  family      = local.postgres_family
 
   # Already the default of RDS, which always reports it as pending-reboot; "immediate" would show a change in every plan.
   parameter {

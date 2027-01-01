@@ -97,7 +97,6 @@ variable "password_versions" {
     migrator = number
     app      = number
   })
-  default = { migrator = 1, app = 1 }
 }
 
 variable "alarm_topic_arn" {

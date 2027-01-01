@@ -31,7 +31,7 @@ data "aws_security_group" "cloudfront" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "cloudfront" {
-  security_group_id            = var.load_balancer.security_group_id
+  security_group_id            = var.load_balancer_security_group_id
   description                  = "HTTPS from the CloudFront VPC origin"
   referenced_security_group_id = data.aws_security_group.cloudfront.id
   ip_protocol                  = "tcp"

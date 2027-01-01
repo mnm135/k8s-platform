@@ -50,15 +50,8 @@ module "edge" {
   zone_id         = data.aws_route53_zone.this.zone_id
   certificate_arn = data.aws_acm_certificate.cloudfront.arn
 
-  load_balancer = {
-    arn               = data.aws_lb.gateway.arn
-    arn_suffix        = data.aws_lb.gateway.arn_suffix
-    dns_name          = data.aws_lb.gateway.dns_name
-    vpc_id            = data.aws_lb.gateway.vpc_id
-    security_group_id = data.aws_security_group.load_balancer.id
-  }
-
-  frontend_bucket_name = "${local.name}-frontend-${var.account_id}"
+  load_balancer                   = data.aws_lb.gateway
+  load_balancer_security_group_id = data.aws_security_group.load_balancer.id
 
   alarm_topic_arn = data.aws_sns_topic.alerts.arn
 }

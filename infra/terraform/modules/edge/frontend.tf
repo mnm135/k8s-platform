@@ -1,3 +1,5 @@
+data "aws_caller_identity" "current" {}
+
 resource "aws_s3_bucket" "frontend" {
   #checkov:skip=CKV_AWS_145:Public static files; SSE-S3 is enough and a KMS key costs about 1 USD a month.
   #checkov:skip=CKV_AWS_144:The files are in Git, so a second region is not needed.
@@ -5,7 +7,7 @@ resource "aws_s3_bucket" "frontend" {
   #checkov:skip=CKV_AWS_21:The files are in Git; versions would only slow down destroy.
   #checkov:skip=CKV2_AWS_61:Nothing in the bucket expires; it is deleted with the stack.
   #checkov:skip=CKV2_AWS_62:No consumer for event notifications.
-  bucket        = var.frontend_bucket_name
+  bucket        = "${var.name}-frontend-${data.aws_caller_identity.current.account_id}"
   force_destroy = true
 }
 

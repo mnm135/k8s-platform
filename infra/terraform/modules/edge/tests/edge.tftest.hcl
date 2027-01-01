@@ -1,4 +1,6 @@
-mock_provider "aws" {}
+mock_provider "aws" {
+  source = "../../tests/aws"
+}
 
 variables {
   name            = "test"
@@ -7,15 +9,14 @@ variables {
   certificate_arn = "arn:aws:acm:us-east-1:111111111111:certificate/1"
 
   load_balancer = {
-    arn               = "arn:aws:elasticloadbalancing:eu-north-1:111111111111:loadbalancer/app/test/1"
-    arn_suffix        = "app/test/1"
-    dns_name          = "internal-test.eu-north-1.elb.amazonaws.com"
-    vpc_id            = "vpc-1"
-    security_group_id = "sg-alb"
+    arn        = "arn:aws:elasticloadbalancing:eu-north-1:111111111111:loadbalancer/app/test/1"
+    arn_suffix = "app/test/1"
+    dns_name   = "internal-test.eu-north-1.elb.amazonaws.com"
+    vpc_id     = "vpc-1"
   }
 
-  frontend_bucket_name = "frontend"
-  alarm_topic_arn      = "arn:aws:sns:eu-north-1:111111111111:test-alerts"
+  load_balancer_security_group_id = "sg-alb"
+  alarm_topic_arn                 = "arn:aws:sns:eu-north-1:111111111111:test-alerts"
 }
 
 run "only_cloudfront_reaches_the_load_balancer" {
