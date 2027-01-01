@@ -3,8 +3,8 @@ variable "account_id" {
   type        = string
 }
 
-variable "api_public_access_cidrs" {
-  description = "Ranges that may reach the public API endpoint. make aws-up passes the current address of the laptop; empty means private only."
-  type        = list(string)
-  default     = []
+variable "api_access_ipv4" {
+  description = "The one IPv4 address that may reach the public API endpoint. make aws-up passes the current address of the laptop; null means private only."
+  type        = string
+  default     = null
 }

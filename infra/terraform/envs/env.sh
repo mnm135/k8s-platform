@@ -60,7 +60,7 @@ run_stack() {
 set_stack_inputs() {
   local ip email
   ip=$(curl -fsS --max-time 10 https://checkip.amazonaws.com)
-  export TF_VAR_api_public_access_cidrs="[\"${ip}/32\"]"
+  export TF_VAR_api_access_ipv4="$ip"
   email=$(aws sesv2 list-email-identities --output text \
     --query "EmailIdentities[?IdentityType=='EMAIL_ADDRESS'].IdentityName")
   if [[ ! "$email" =~ ^[^[:space:]]+$ ]]; then

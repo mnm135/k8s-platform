@@ -39,9 +39,9 @@ module "eks_cluster" {
     vpc_cni                = "v1.23.3-eksbuild.2"
   }
 
-  vpc_id                  = data.aws_vpc.this.id
-  private_subnet_ids      = sort(data.aws_subnets.private.ids)
-  api_public_access_cidrs = var.api_public_access_cidrs
+  vpc_id             = data.aws_vpc.this.id
+  private_subnet_ids = sort(data.aws_subnets.private.ids)
+  api_access_ipv4    = var.api_access_ipv4
 
   admin_role_arn  = one(data.aws_iam_roles.sso["PlatformAdministrator"].arns)
   viewer_role_arn = one(data.aws_iam_roles.sso["PlatformReadOnly"].arns)

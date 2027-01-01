@@ -12,8 +12,8 @@ module "eks" {
   subnet_ids = var.private_subnet_ids
 
   endpoint_private_access      = true
-  endpoint_public_access       = length(var.api_public_access_cidrs) > 0
-  endpoint_public_access_cidrs = length(var.api_public_access_cidrs) > 0 ? var.api_public_access_cidrs : null
+  endpoint_public_access       = var.api_access_ipv4 != null
+  endpoint_public_access_cidrs = var.api_access_ipv4 != null ? ["${var.api_access_ipv4}/32"] : null
 
   authentication_mode                      = "API"
   enable_cluster_creator_admin_permissions = false

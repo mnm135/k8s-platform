@@ -56,7 +56,7 @@ variables {
 
 run "creates_the_cluster" {
   variables {
-    api_public_access_cidrs = ["203.0.113.10/32"]
+    api_access_ipv4 = "203.0.113.10"
   }
 
   assert {
@@ -129,34 +129,24 @@ run "plans_without_public_access" {
   command = plan
 }
 
-run "rejects_an_api_open_to_the_internet" {
+run "rejects_a_range_of_addresses" {
   command = plan
 
   variables {
-    api_public_access_cidrs = ["0.0.0.0/0"]
+    api_access_ipv4 = "0.0.0.0/0"
   }
 
-  expect_failures = [var.api_public_access_cidrs]
+  expect_failures = [var.api_access_ipv4]
 }
 
-run "rejects_a_zero_mask_written_as_00" {
+run "rejects_an_empty_address" {
   command = plan
 
   variables {
-    api_public_access_cidrs = ["0.0.0.0/00"]
+    api_access_ipv4 = ""
   }
 
-  expect_failures = [var.api_public_access_cidrs]
-}
-
-run "rejects_the_internet_in_two_halves" {
-  command = plan
-
-  variables {
-    api_public_access_cidrs = ["0.0.0.0/1", "128.0.0.0/1"]
-  }
-
-  expect_failures = [var.api_public_access_cidrs]
+  expect_failures = [var.api_access_ipv4]
 }
 
 run "rejects_an_ami_of_another_version" {

@@ -49,17 +49,14 @@ variable "private_subnet_ids" {
   }
 }
 
-variable "api_public_access_cidrs" {
-  description = "Ranges that may reach the public API endpoint. Empty: the endpoint is private only."
-  type        = list(string)
-  default     = []
+variable "api_access_ipv4" {
+  description = "The one IPv4 address that may reach the public API endpoint. null: the endpoint is private only."
+  type        = string
+  default     = null
 
   validation {
-    condition = alltrue([
-      for cidr in var.api_public_access_cidrs :
-      can(cidrnetmask(cidr)) && try(tonumber(split("/", cidr)[1]) >= 24, false)
-    ])
-    error_message = "api_public_access_cidrs must be IPv4 ranges of /24 or smaller."
+    condition     = var.api_access_ipv4 == null || can(cidrnetmask("${var.api_access_ipv4}/32"))
+    error_message = "api_access_ipv4 must be a single IPv4 address without a mask."
   }
 }
 
