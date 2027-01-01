@@ -1,5 +1,4 @@
 SHELL := /bin/bash
-.SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := help
 
 CLUSTER_NAME   := k8s-platform
@@ -54,7 +53,7 @@ cluster: ## Create the local kind cluster (idempotent)
 
 .PHONY: image
 image: ## Build the Orders image and load it into kind (IMAGE_ENV=dev)
-	@set -e; repo=$$(yq -e '.image.repository' $(ORDERS_CHART)/values.yaml); \
+	@set -euo pipefail; repo=$$(yq -e '.image.repository' $(ORDERS_CHART)/values.yaml); \
 	tag=$$(yq -e '.imageTag' gitops/envs/$(IMAGE_ENV)/orders/config.yaml); \
 	set -x; \
 	docker build -t "$$repo:$$tag" $(ORDERS_SRC); \
@@ -75,13 +74,13 @@ argocd-ui: ## Port-forward the Argo CD UI to http://localhost:8080
 .PHONY: ca-cert
 ca-cert: ## Export the local CA certificate to .local/ca.crt
 	@mkdir -p .local
-	@$(KUBECTL) -n cert-manager get secret local-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > .local/ca.crt
+	@set -euo pipefail; $(KUBECTL) -n cert-manager get secret local-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > .local/ca.crt
 	@echo "Saved .local/ca.crt. Test: curl --cacert .local/ca.crt https://argocd.platform.localhost/healthz"
 	@echo "A new CA is generated on every 'make up', so a trusted copy must be replaced after a rebuild."
 
 .PHONY: load
 load: ca-cert ## Run the k6 load test (LOAD_ENV=prod LOAD_RATE=20 LOAD_DURATION=1m)
-	@set -e; host=$$(yq -e '.route.hostname' gitops/envs/$(LOAD_ENV)/orders/values.yaml); \
+	@set -euo pipefail; host=$$(yq -e '.route.hostname' gitops/envs/$(LOAD_ENV)/orders/values.yaml); \
 	node_ip=$$(docker inspect -f '{{(index .NetworkSettings.Networks "kind").IPAddress}}' $(CLUSTER_NAME)-control-plane); \
 	docker run --rm --network kind \
 	  -v "$(CURDIR)/tests/load:/scripts:ro" -v "$(CURDIR)/.local/ca.crt:/etc/k6/ca.crt:ro" \
@@ -91,11 +90,11 @@ load: ca-cert ## Run the k6 load test (LOAD_ENV=prod LOAD_RATE=20 LOAD_DURATION=
 
 .PHONY: argocd-password
 argocd-password: ## Print the initial Argo CD admin password
-	@$(KUBECTL) -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
+	@set -euo pipefail; $(KUBECTL) -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
 
 .PHONY: grafana-password
 grafana-password: ## Print the Grafana admin password
-	@$(KUBECTL) -n monitoring get secret kube-prometheus-stack-grafana -o jsonpath='{.data.admin-password}' | base64 -d; echo
+	@set -euo pipefail; $(KUBECTL) -n monitoring get secret kube-prometheus-stack-grafana -o jsonpath='{.data.admin-password}' | base64 -d; echo
 
 .PHONY: destroy
 destroy: ## Delete the local kind cluster
@@ -125,7 +124,7 @@ test-notifier: ## Lint, test and build the notifier Lambda
 	  notifier:test -c 'import app; assert callable(app.handler)'
 
 .PHONY: test-terraform-filters
-test-terraform-filters: ## Test the filters for published Terraform plans
+test-terraform-filters: ## Test the scripts that publish Terraform plans
 	.github/scripts/terraform/test.sh
 
 .PHONY: test-release-scripts
@@ -134,7 +133,7 @@ test-release-scripts: ## Test the release scripts with mocked docker and aws
 
 .PHONY: test-terraform
 test-terraform: ## Run Terraform tests with mocked AWS providers
-	@set -e; for dir in $(TERRAFORM_TEST_DIRS); do \
+	@set -euo pipefail; for dir in $(TERRAFORM_TEST_DIRS); do \
 	  echo ">> $$dir"; \
 	  terraform -chdir=$$dir init -backend=false -input=false >/dev/null; \
 	  terraform -chdir=$$dir test; \

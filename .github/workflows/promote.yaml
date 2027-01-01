@@ -36,28 +36,7 @@ jobs:
 
       - name: Prepare the production release
         id: release
-        run: |
-          if cmp -s "$DEV_CONFIG" "$PROD_CONFIG"; then
-            echo "Prod already runs the dev release; nothing to promote." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          from_tag=$(yq -e '.imageTag' "$PROD_CONFIG")
-          from_chart=$(yq -e '.chartVersion' "$PROD_CONFIG")
-          to_tag=$(yq -e '.imageTag' "$DEV_CONFIG")
-          to_chart=$(yq -e '.chartVersion' "$DEV_CONFIG")
-          image_changes="image unchanged"
-          if [ "$from_tag" != "$to_tag" ]; then
-            image_changes="[between the two images](${REPO_URL}/compare/${from_tag#sha-}...${to_tag#sha-})"
-          fi
-          {
-            echo "changed=true"
-            echo "from_tag=${from_tag}"
-            echo "from_chart=${from_chart}"
-            echo "to_tag=${to_tag}"
-            echo "to_chart=${to_chart}"
-            echo "image_changes=${image_changes}"
-          } | tee -a "$GITHUB_OUTPUT"
-          cp "$DEV_CONFIG" "$PROD_CONFIG"
+        run: .github/scripts/release/prepare-promotion.sh
 
       # Fails when the image or the chart is missing, before the pull request is opened.
       - name: Resolve the artifacts in GHCR

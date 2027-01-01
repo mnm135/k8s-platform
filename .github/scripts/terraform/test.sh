@@ -42,3 +42,45 @@ grep -qxF '... truncated.' "$tmp/long.md" || fail "report.sh: long plan is not m
 grep -qxF "$line" "$tmp/long.md" || fail "report.sh: long plan has no operations"
 if grep -F '  #' "$tmp/long.md" | grep -qvxF "$line"; then fail "report.sh: long plan is cut in the middle of a line"; fi
 echo "ok   report.sh"
+
+mkdir "$tmp/bin"
+cat >"$tmp/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  *--jq*)
+    if [ -n "${READ_ERROR:-}" ]; then echo "$READ_ERROR" >&2; exit 1; fi
+    jq -r "${!#}" "$COMMENTS"
+    ;;
+  *) echo "$*" >"$REQUEST"; cat >"$BODY" ;;
+esac
+EOF
+chmod +x "$tmp/bin/gh"
+export PATH="$tmp/bin:$PATH" COMMENTS="$tmp/comments.json" REQUEST="$tmp/request" BODY="$tmp/body"
+export GITHUB_REPOSITORY=example/repo PR_NUMBER=7
+echo "The report" >"$tmp/report.md"
+
+# check_comment <name> <expected request> <comments in the pull request>
+check_comment() {
+  echo "$3" >"$COMMENTS"
+  : >"$REQUEST"
+  : >"$BODY"
+  ./comment.sh "$tmp/report.md"
+  [ "$(cat "$REQUEST")" = "api $2 -F body=@-" ] || fail "comment.sh: $1: $(cat "$REQUEST")"
+  diff "$BODY" <(printf '<!-- terraform-plan:envs/dev/base -->\nThe report\n') || fail "comment.sh: $1: wrong body"
+}
+
+create="-X POST repos/example/repo/issues/7/comments"
+check_comment "first comment" "$create" '[]'
+check_comment "no comment of this stack" "$create" '[
+  {"id": 1, "user": {"login": "someone"}, "body": "<!-- terraform-plan:envs/dev/base -->"},
+  {"id": 2, "user": {"login": "github-actions[bot]"}, "body": "<!-- terraform-plan:foundation -->"}
+]'
+check_comment "update" "-X PATCH repos/example/repo/issues/comments/3" '[
+  {"id": 2, "user": {"login": "github-actions[bot]"}, "body": "<!-- terraform-plan:foundation -->"},
+  {"id": 3, "user": {"login": "github-actions[bot]"}, "body": "<!-- terraform-plan:envs/dev/base -->\nOld report"}
+]'
+
+: >"$REQUEST"
+if READ_ERROR="HTTP 403" ./comment.sh "$tmp/report.md" 2>/dev/null; then fail "comment.sh: ignores an API error"; fi
+[ ! -s "$REQUEST" ] || fail "comment.sh: writes after a failed read"
+echo "ok   comment.sh"

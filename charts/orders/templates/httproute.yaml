@@ -10,7 +10,7 @@ spec:
       namespace: gateway
       sectionName: https
   hostnames:
-    - {{ .Values.route.hostname }}
+    - {{ required "route.hostname is required" .Values.route.hostname }}
   rules:
     - matches:
         {{- if .Values.route.frontend }}

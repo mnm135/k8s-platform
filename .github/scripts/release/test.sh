@@ -91,3 +91,72 @@ if copied; then fail "copy-to-ecr: copied after an AWS error"; fi
 
 DIGEST=latest check "copy-to-ecr: invalid digest" 1 "Unexpected digest" ./copy-to-ecr.sh
 if copied; then fail "copy-to-ecr: copied an invalid digest"; fi
+
+# commit_chart <version> <values>, prints the commit
+commit_chart() {
+  local origin="$tmp/origin"
+  echo "version: $1" >"$origin/charts/orders/Chart.yaml"
+  echo "$2" >"$origin/charts/orders/values.yaml"
+  git -C "$origin" add .
+  git -C "$origin" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false \
+    commit -q --allow-empty -m test
+  git -C "$origin" rev-parse HEAD
+}
+
+# check_version <name> <expected exit code> <expected text> <base commit>, in a shallow clone as in CI
+check_version() {
+  rm -rf "$tmp/clone"
+  git clone -q --depth=1 "file://$tmp/origin" "$tmp/clone"
+  (cd "$tmp/clone" && check "check-chart-version: $1" "$2" "$3" "$scripts/check-chart-version.sh" "$4")
+}
+
+scripts=$PWD
+export CHART_DIR=charts/orders
+mkdir -p "$tmp/origin/$CHART_DIR"
+git init -q "$tmp/origin"
+base=$(commit_chart 0.9.0 a)
+
+check_version "new branch" 0 "No base commit" 0000000000000000000000000000000000000000
+check_version "no base commit" 0 "No base commit" ""
+check_version "chart unchanged" 0 "charts/orders unchanged." "$base"
+commit_chart 0.9.0 b >/dev/null
+check_version "version not raised" 1 "must be raised above 0.9.0" "$base"
+commit_chart 0.8.0 b >/dev/null
+check_version "version lowered" 1 "must be raised above 0.9.0" "$base"
+commit_chart 0.10.0 b >/dev/null
+check_version "version raised" 0 "Chart version: 0.9.0 -> 0.10.0" "$base"
+check_version "unknown base commit" 128 "" 1111111111111111111111111111111111111111
+
+export DEV_CONFIG="$tmp/dev.yaml" PROD_CONFIG="$tmp/prod.yaml" REPO_URL=https://github.com/example/repo
+export GITHUB_OUTPUT="$tmp/output" GITHUB_STEP_SUMMARY="$tmp/summary"
+
+# check_promotion <name> <expected exit code> <expected text> <dev chart> <dev image>; prod has 0.1.0 and sha-1111111
+check_promotion() {
+  printf 'chartVersion: "%s"\nimageTag: "%s"\n' "$4" "$5" >"$DEV_CONFIG"
+  printf 'chartVersion: "0.1.0"\nimageTag: "sha-1111111"\n' >"$PROD_CONFIG"
+  : >"$GITHUB_OUTPUT"
+  : >"$GITHUB_STEP_SUMMARY"
+  check "prepare-promotion: $1" "$2" "$3" ./prepare-promotion.sh
+}
+
+check_promotion "nothing to promote" 0 "nothing to promote" 0.1.0 sha-1111111
+[ ! -s "$GITHUB_OUTPUT" ] || fail "prepare-promotion: outputs without a change"
+grep -qF "nothing to promote" "$GITHUB_STEP_SUMMARY" || fail "prepare-promotion: no summary"
+
+check_promotion "new image and chart" 0 "" 0.2.0 sha-2222222
+diff "$GITHUB_OUTPUT" - <<'EOF' || fail "prepare-promotion: wrong outputs"
+changed=true
+from_tag=sha-1111111
+from_chart=0.1.0
+to_tag=sha-2222222
+to_chart=0.2.0
+image_changes=[between the two images](https://github.com/example/repo/compare/1111111...2222222)
+EOF
+cmp "$DEV_CONFIG" "$PROD_CONFIG" || fail "prepare-promotion: prod does not have the dev release"
+
+check_promotion "new chart only" 0 "image_changes=image unchanged" 0.2.0 sha-1111111
+
+echo 'chartVersion: "0.2.0"' >"$DEV_CONFIG"
+: >"$GITHUB_OUTPUT"
+check "prepare-promotion: no image in dev" 1 "" ./prepare-promotion.sh
+[ ! -s "$GITHUB_OUTPUT" ] || fail "prepare-promotion: outputs after an error"

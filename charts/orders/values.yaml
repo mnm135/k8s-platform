@@ -58,4 +58,4 @@ postgres:
 route:
   # Whether the API also serves the page at /.
   frontend: true
-  hostname: orders.platform.localhost
+  hostname: ""

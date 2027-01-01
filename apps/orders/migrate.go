@@ -108,11 +108,17 @@ func latestMigration(files fs.FS) (uint, error) {
 	}
 	defer func() { _ = src.Close() }()
 	latest, err := src.First()
-	for next := latest; err == nil; next, err = src.Next(latest) {
+	if err != nil {
+		return 0, err
+	}
+	for {
+		next, err := src.Next(latest)
+		if errors.Is(err, fs.ErrNotExist) {
+			return latest, nil
+		}
+		if err != nil {
+			return 0, err
+		}
 		latest = next
 	}
-	if errors.Is(err, fs.ErrNotExist) && latest != 0 {
-		return latest, nil
-	}
-	return 0, err
 }

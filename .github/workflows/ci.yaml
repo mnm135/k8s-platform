@@ -120,21 +120,7 @@ jobs:
         if: github.event_name != 'workflow_dispatch'
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
-            echo "No base commit to compare with."; exit 0
-          fi
-          git fetch --no-tags --depth=1 origin "$BASE"
-          if git diff --quiet "$BASE" HEAD -- "$CHART_DIR"; then
-            echo "$CHART_DIR unchanged."; exit 0
-          fi
-          old=$(git show "${BASE}:${CHART_DIR}/Chart.yaml" | yq '.version')
-          new=$(yq '.version' "${CHART_DIR}/Chart.yaml")
-          echo "Chart version: ${old} -> ${new}"
-          if ! printf '%s\n' "$old" "$new" | sort -V -C -u; then
-            echo "::error file=${CHART_DIR}/Chart.yaml::${CHART_DIR} changed, so 'version' must be raised above ${old}."
-            exit 1
-          fi
+        run: .github/scripts/release/check-chart-version.sh "$BASE"
 
   secrets:
     name: secrets (gitleaks)

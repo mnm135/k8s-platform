@@ -121,16 +121,7 @@ jobs:
           STACK: ${{ inputs.stack }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          marker="<!-- terraform-plan:${STACK} -->"
-          { echo "$marker"; cat report.md; } >comment.md
-          # Update the comment from the previous push instead of adding a new one.
-          id=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
-            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"${marker}\"))) | .id" | tail -1)
-          if [ -n "$id" ]; then
-            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${id}" -F body=@comment.md >/dev/null
-          else
-            gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" -F body=@comment.md >/dev/null
-          fi
+          "$SCRIPTS/comment.sh" report.md
       - name: Upload the full plan output
         if: ${{ !cancelled() && steps.plan.outputs.exitcode != '' }}
         uses: ./.github/actions/upload-encrypted-artifact
