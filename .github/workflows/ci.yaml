@@ -191,7 +191,7 @@ jobs:
     uses: ./.github/workflows/publish-image.yaml
     with:
       name: orders
-      # amd64 for GitHub runners and EKS nodes, arm64 for kind on Apple Silicon.
+      # amd64 for GitHub runners, arm64 for EKS nodes and for kind on Apple Silicon.
       platforms: linux/amd64,linux/arm64
     secrets:
       AWS_DEV_ACCOUNT_ID: ${{ secrets.AWS_DEV_ACCOUNT_ID }}

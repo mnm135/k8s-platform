@@ -123,7 +123,7 @@ jobs:
         env: [dev, prod]
     env:
       ECR_REPOSITORY: ${{ inputs.name }}
-      ACCOUNT_ID: ${{ (matrix.env == 'dev' && secrets.AWS_DEV_ACCOUNT_ID) || (matrix.env == 'prod' && secrets.AWS_PROD_ACCOUNT_ID) || '' }}
+      ACCOUNT_ID: ${{ secrets[format('AWS_{0}_ACCOUNT_ID', matrix.env)] }}
       TAG: ${{ needs.publish.outputs.tag }}
       DIGEST: ${{ needs.publish.outputs.digest }}
     steps:

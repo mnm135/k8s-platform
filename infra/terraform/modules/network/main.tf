@@ -1,3 +1,5 @@
+# For a /16 VPC: /19 private subnets from the start (at most three, up to x.y.95.255), then /24 subnets
+# whose third octet is 96+ for public, 100+ for isolated and 104+ for load balancers.
 locals {
   private_subnets  = [for i in range(length(var.azs)) : cidrsubnet(var.vpc_cidr, 3, i)]
   public_subnets   = [for i in range(length(var.azs)) : cidrsubnet(var.vpc_cidr, 8, 96 + i)]

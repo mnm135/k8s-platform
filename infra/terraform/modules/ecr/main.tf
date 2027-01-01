@@ -1,10 +1,7 @@
 locals {
   github_oidc_host = "token.actions.githubusercontent.com"
 
-  repositories = {
-    orders   = { lambda = false }
-    notifier = { lambda = true }
-  }
+  repositories = toset(["orders", "notifier"])
 }
 
 resource "aws_ecr_repository" "this" {
@@ -77,10 +74,13 @@ data "aws_iam_policy_document" "lambda_pull" {
 }
 
 resource "aws_ecr_repository_policy" "lambda_pull" {
-  for_each = { for name, repository in local.repositories : name => repository if repository.lambda }
-
-  repository = aws_ecr_repository.this[each.key].name
+  repository = aws_ecr_repository.this["notifier"].name
   policy     = data.aws_iam_policy_document.lambda_pull.json
+}
+
+moved {
+  from = aws_ecr_repository_policy.lambda_pull["notifier"]
+  to   = aws_ecr_repository_policy.lambda_pull
 }
 
 resource "aws_ecr_registry_scanning_configuration" "this" {

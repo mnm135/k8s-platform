@@ -25,7 +25,7 @@ run "repositories" {
 
 run "only_lambda_of_this_account_pulls_the_notifier" {
   assert {
-    condition     = keys(aws_ecr_repository_policy.lambda_pull) == ["notifier"]
+    condition     = aws_ecr_repository_policy.lambda_pull.repository == "notifier"
     error_message = "Lambda needs the notifier image and must not get a policy on the orders repository."
   }
 

@@ -1,9 +1,5 @@
-locals {
-  region = "eu-north-1"
-}
-
 provider "aws" {
-  region = local.region
+  region = "eu-north-1"
 
   allowed_account_ids = [var.account_id]
 
