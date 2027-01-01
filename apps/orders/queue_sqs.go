@@ -77,36 +77,40 @@ func (q *sqsQueue) Consume(ctx context.Context, h handler) (*subscription, error
 	if q.url == "" {
 		return nil, errors.New("sqs: Consume before Setup")
 	}
-	// A message in progress is finished after SIGTERM; only the wait for the next one is cancelled.
-	ctx = context.WithoutCancel(ctx)
-	poll, cancel := context.WithCancel(ctx)
+	// Only Stop ends the polling, so the caller's ctx does not cancel it.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for poll.Err() == nil {
-			msgs, err := q.receive(poll)
-			if poll.Err() != nil && err != nil {
-				return
-			}
-			if err != nil {
-				if q.connected.Swap(false) {
-					slog.Warn("sqs receive failed, trying again", "err", err)
-				}
-				select {
-				case <-poll.Done():
-				case <-time.After(sqsRetry):
-				}
-				continue
-			}
-			if !q.connected.Swap(true) {
-				slog.Info("sqs receive works again")
-			}
-			for _, m := range msgs {
-				q.handle(ctx, m, h)
-			}
-		}
+		q.poll(ctx, h)
 	}()
 	return &subscription{stop: cancel, done: done}, nil
+}
+
+func (q *sqsQueue) poll(ctx context.Context, h handler) {
+	for ctx.Err() == nil {
+		msgs, err := q.receive(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			if q.connected.Swap(false) {
+				slog.Warn("sqs receive failed, trying again", "err", err)
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(sqsRetry):
+			}
+			continue
+		}
+		if !q.connected.Swap(true) {
+			slog.Info("sqs receive works again")
+		}
+		for _, m := range msgs {
+			// A message in progress is finished after SIGTERM; only the wait for the next one is cancelled.
+			q.handle(context.WithoutCancel(ctx), m, h)
+		}
+	}
 }
 
 // receive takes one message at a time: its visibility timeout starts now, so a message
