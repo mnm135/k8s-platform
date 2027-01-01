@@ -2,7 +2,6 @@
 {{- include "orders.validate" . }}
 {{- range $component := list "api" "worker" }}
 {{- $cfg := index $.Values $component }}
-{{- $sel := dict "root" $ "component" $component }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -23,11 +22,13 @@ spec:
   revisionHistoryLimit: 5
   selector:
     matchLabels:
-      {{- include "orders.selector" $sel | nindent 6 }}
+      {{- include "orders.selector" $ | nindent 6 }}
+      app.kubernetes.io/component: {{ $component }}
   template:
     metadata:
       labels:
-        {{- include "orders.selector" $sel | nindent 8 }}
+        {{- include "orders.selector" $ | nindent 8 }}
+        app.kubernetes.io/component: {{ $component }}
     spec:
       serviceAccountName: {{ $.Release.Name }}-{{ $component }}
       automountServiceAccountToken: false
@@ -39,7 +40,8 @@ spec:
           whenUnsatisfiable: ScheduleAnyway
           labelSelector:
             matchLabels:
-              {{- include "orders.selector" $sel | nindent 14 }}
+              {{- include "orders.selector" $ | nindent 14 }}
+              app.kubernetes.io/component: {{ $component }}
       containers:
         - name: orders
           image: {{ include "orders.image" $ | quote }}

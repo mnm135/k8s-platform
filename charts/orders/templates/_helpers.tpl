@@ -1,6 +1,5 @@
 {{- define "orders.labels" -}}
-app.kubernetes.io/name: orders
-app.kubernetes.io/instance: {{ .Release.Name }}
+{{ include "orders.selector" . }}
 app.kubernetes.io/version: {{ .Values.image.tag | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
@@ -12,8 +11,7 @@ helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
 
 {{- define "orders.selector" -}}
 app.kubernetes.io/name: orders
-app.kubernetes.io/instance: {{ .root.Release.Name }}
-app.kubernetes.io/component: {{ .component }}
+app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/* Name of the CloudNativePG cluster; the operator (or External Secrets) creates the Secret "<name>-app". */}}

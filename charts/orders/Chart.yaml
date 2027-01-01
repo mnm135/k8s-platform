@@ -2,7 +2,7 @@ apiVersion: v2
 name: orders
 description: Orders API and worker (event-driven demo app) on NATS and CloudNativePG, or on Amazon SQS and RDS
 type: application
-version: 0.32.0
+version: 0.33.0
 home: https://github.com/mnm135/k8s-platform
 sources:
   - https://github.com/mnm135/k8s-platform

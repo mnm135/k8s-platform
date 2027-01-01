@@ -17,7 +17,8 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      {{- include "orders.selector" (dict "root" . "component" "api") | nindent 6 }}
+      {{- include "orders.selector" . | nindent 6 }}
+      app.kubernetes.io/component: api
   policyTypes:
     - Ingress
   ingress:
@@ -47,8 +48,7 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: orders
-      app.kubernetes.io/instance: {{ .Release.Name }}
+      {{- include "orders.selector" . | nindent 6 }}
   policyTypes:
     - Ingress
     - Egress
@@ -90,8 +90,7 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: orders
-      app.kubernetes.io/instance: {{ .Release.Name }}
+      {{- include "orders.selector" . | nindent 6 }}
     matchExpressions:
       - { key: app.kubernetes.io/component, operator: In, values: [api, worker] }
   policyTypes:

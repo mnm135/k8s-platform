@@ -6,7 +6,8 @@ metadata:
     {{- include "orders.labels" . | nindent 4 }}
 spec:
   selector:
-    {{- include "orders.selector" (dict "root" . "component" "api") | nindent 4 }}
+    {{- include "orders.selector" . | nindent 4 }}
+    app.kubernetes.io/component: api
   ports:
     - name: http
       port: 8080

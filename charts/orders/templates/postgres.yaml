@@ -44,8 +44,7 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: orders
-              app.kubernetes.io/instance: {{ .Release.Name }}
+              {{- include "orders.selector" . | nindent 14 }}
       ports:
         - { protocol: TCP, port: 5432 }
     - from:

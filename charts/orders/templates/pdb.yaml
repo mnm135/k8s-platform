@@ -10,5 +10,6 @@ spec:
   maxUnavailable: 1
   selector:
     matchLabels:
-      {{- include "orders.selector" (dict "root" $ "component" $component) | nindent 6 }}
+      {{- include "orders.selector" $ | nindent 6 }}
+      app.kubernetes.io/component: {{ $component }}
 {{- end }}

@@ -18,7 +18,8 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "orders.selector" (dict "root" . "component" "roles") | nindent 8 }}
+        {{- include "orders.selector" . | nindent 8 }}
+        app.kubernetes.io/component: roles
     spec:
       restartPolicy: Never
       automountServiceAccountToken: false
