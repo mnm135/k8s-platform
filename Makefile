@@ -128,7 +128,7 @@ test-terraform-filters: ## Test the scripts that publish Terraform plans
 	.github/scripts/terraform/test.sh
 
 .PHONY: test-release-scripts
-test-release-scripts: ## Test the release scripts with mocked docker and aws
+test-release-scripts: ## Test the release scripts with mocked docker, aws and helm
 	.github/scripts/release/test.sh
 
 .PHONY: test-terraform

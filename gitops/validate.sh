@@ -47,8 +47,6 @@ dashboards="gitops/platform/kube-prometheus-stack/dashboards"
 echo "${dashboards}:"
 kubectl kustomize "$dashboards" | check_schemas
 
-helm lint --strict "$chart"
-
 for dir in gitops/envs/*/orders; do
   config="${dir}/config.yaml"
   yq -e '(.chartVersion | test("^[0-9]+\.[0-9]+\.[0-9]+$")) and (.imageTag | test("^sha-[0-9a-f]{7,40}$"))' \

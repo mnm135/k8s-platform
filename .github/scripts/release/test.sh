@@ -24,7 +24,16 @@ if [ -n "${AWS_ERROR:-}" ]; then echo "$AWS_ERROR" >&2; exit 254; fi
 if [ ! -s "$ECR_DIGEST" ]; then echo "An error occurred (ImageNotFoundException)" >&2; exit 254; fi
 cat "$ECR_DIGEST"
 EOF
-chmod +x "$tmp/bin/docker" "$tmp/bin/aws"
+cat >"$tmp/bin/helm" <<'EOF'
+#!/usr/bin/env bash
+echo "helm $*" >>"$CALLS"
+case "$1" in
+  package) touch "$4/orders-0.1.0.tgz" ;;
+  push) [ "$(grep -c '^helm push' "$CALLS")" -gt "$PUSH_FAILURES" ] ;;
+esac
+EOF
+printf '#!/usr/bin/env bash\n' >"$tmp/bin/sleep"
+chmod +x "$tmp"/bin/*
 export PATH="$tmp/bin:$PATH"
 
 digest=sha256:$(printf 'a%.0s' {1..64})
@@ -91,6 +100,18 @@ if copied; then fail "copy-to-ecr: copied after an AWS error"; fi
 
 DIGEST=latest check "copy-to-ecr: invalid digest" 1 "Unexpected digest" ./copy-to-ecr.sh
 if copied; then fail "copy-to-ecr: copied an invalid digest"; fi
+
+# check_publish <name> <expected exit code> <expected text> <failed pushes> <expected pushes>
+check_publish() {
+  PUSH_FAILURES=$4 CHART_DIR=charts/orders CHART_REPO=ghcr.io/example/charts \
+    check "publish-chart: $1" "$2" "$3" ./publish-chart.sh
+  [ "$(grep -c '^helm push .*/orders-0.1.0.tgz oci://ghcr.io/example/charts$' "$CALLS")" = "$5" ] ||
+    fail "publish-chart: wrong push commands"
+}
+
+check_publish "first push succeeds" 0 "" 0 1
+check_publish "third push succeeds" 0 "::warning::helm push failed." 2 3
+check_publish "every push fails" 1 "failed after 3 attempts" 3 3
 
 # commit_chart <version> <values>, prints the commit
 commit_chart() {

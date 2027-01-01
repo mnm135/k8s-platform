@@ -66,8 +66,8 @@ jobs:
       - name: go test (unit and integration)
         run: go test -tags=integration -race -count=1 -cover ./...
 
-  manifests:
-    name: manifests (make lint)
+  platform-checks:
+    name: platform checks (lint, test)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -174,7 +174,7 @@ jobs:
 
   publish-orders-image:
     name: publish orders image
-    needs: [go, manifests, secrets, image]
+    needs: [go, platform-checks, secrets, image]
     if: &publish_on_main github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     permissions:
       contents: read
@@ -191,7 +191,7 @@ jobs:
 
   publish-orders-chart:
     name: publish orders chart (GHCR)
-    needs: [go, manifests, secrets, image]
+    needs: [go, platform-checks, secrets, image]
     if: *publish_on_main
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -226,17 +226,7 @@ jobs:
           echo "${CHART_REPO}/orders:${VERSION}: ${digest:-not published yet}"
       - name: helm package and push
         if: steps.published.outputs.digest == ''
-        run: |
-          helm package "$CHART_DIR" --destination dist
-          for delay in 0 15 30; do
-            sleep "$delay"
-            if helm push dist/orders-*.tgz "oci://${CHART_REPO}"; then
-              exit 0
-            fi
-            echo "::warning::helm push failed."
-          done
-          echo "::error::helm push failed after 3 attempts."
-          exit 1
+        run: .github/scripts/release/publish-chart.sh
 
   bump-orders-dev:
     name: bump orders dev (pull request)
@@ -277,7 +267,7 @@ jobs:
 
   publish-notifier-image:
     name: publish notifier image
-    needs: [notifier, manifests, secrets]
+    needs: [notifier, platform-checks, secrets]
     if: *publish_on_main
     permissions:
       contents: read
