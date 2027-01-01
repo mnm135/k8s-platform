@@ -70,7 +70,7 @@ func eventBridgePublisher(api eventBridgeAPI, bus string) publisher {
 			return fmt.Errorf("put event: %w", err)
 		}
 		// A rejected event is not an error of the call. An event for a bus that does not exist is
-		// not even counted here (ADR 0039).
+		// not even counted here.
 		if out.FailedEntryCount > 0 {
 			e := out.Entries[0]
 			return fmt.Errorf("put event: %s: %s", aws.ToString(e.ErrorCode), aws.ToString(e.ErrorMessage))

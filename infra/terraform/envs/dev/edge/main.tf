@@ -9,7 +9,7 @@ data "aws_lb" "gateway" {
   lifecycle {
     postcondition {
       condition     = self.internal
-      error_message = "The load balancer ${local.name} is public. CloudFront must be the only entry (ADR 0029)."
+      error_message = "The load balancer ${local.name} is public. CloudFront must be the only entry."
     }
   }
 }

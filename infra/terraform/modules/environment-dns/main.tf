@@ -4,7 +4,7 @@ locals {
 }
 
 resource "aws_route53_zone" "this" {
-  #checkov:skip=CKV2_AWS_38:DNSSEC needs a KMS key in us-east-1 and the parent zone is not signed either (ADR 0022).
+  #checkov:skip=CKV2_AWS_38:DNSSEC needs a KMS key in us-east-1 and the parent zone is not signed either.
   #checkov:skip=CKV2_AWS_39:Query logging goes to CloudWatch Logs in us-east-1 and is billed per GB; nothing uses it yet.
   name    = var.zone_name
   comment = "Delegated from the root zone in the management account"

@@ -38,7 +38,7 @@ resource "aws_dynamodb_table" "idempotency" {
 }
 
 resource "aws_lambda_function" "this" {
-  #checkov:skip=CKV_AWS_50:Tracing comes with the observability stage.
+  #checkov:skip=CKV_AWS_50:One short function; its logs and metrics are enough, and traces are billed.
   #checkov:skip=CKV_AWS_115:The event source mapping limits the concurrency; reserving would take from the small limit of a new account.
   #checkov:skip=CKV_AWS_116:SQS calls the function, so failed messages go to the dead-letter queue of SQS.
   #checkov:skip=CKV_AWS_117:Talks only to public AWS APIs; in a VPC it would need NAT or endpoints.

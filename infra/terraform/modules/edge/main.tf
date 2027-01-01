@@ -40,7 +40,7 @@ resource "aws_vpc_security_group_ingress_rule" "cloudfront" {
 }
 
 resource "aws_cloudfront_distribution" "this" {
-  #checkov:skip=CKV_AWS_86:Access logs need a bucket or a log group that outlives the session; left for the observability work.
+  #checkov:skip=CKV_AWS_86:Access logs need a bucket or a log group that outlives the stack; the metrics are enough for the demo.
   #checkov:skip=CKV_AWS_310:One region, so there is no second origin to fail over to.
   #checkov:skip=CKV_AWS_374:The demo is open to every country.
   #checkov:skip=CKV2_AWS_32:Attached by the ID of a managed policy, which the check does not see; the module test covers it.

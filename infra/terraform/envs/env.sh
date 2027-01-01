@@ -64,13 +64,13 @@ set_stack_inputs() {
   email=$(aws sesv2 list-email-identities --output text \
     --query "EmailIdentities[?IdentityType=='EMAIL_ADDRESS'].IdentityName")
   if [[ ! "$email" =~ ^[^[:space:]]+$ ]]; then
-    echo "Expected one e-mail address in SES (docs/operations/email.md)." >&2
+    echo "Expected exactly one e-mail identity in SES; the stack envs/${env}/base creates it." >&2
     exit 1
   fi
   export TF_VAR_notification_email="$email"
 }
 
-# What Argo CD needs to know about the account and is not in Git (ADR 0037). Visible in its UI: no passwords.
+# What Argo CD needs to know about the account and is not in Git. Visible in its UI: no passwords.
 register_cluster() {
   local host master
   host=$(terraform -chdir="${env}/services" output -raw database_host)
@@ -179,7 +179,7 @@ case "$command" in
     if [ -n "$found" ]; then
       write_kubeconfig
       k --request-timeout=15s get namespaces >/dev/null || {
-        echo "Cannot reach the API of ${cluster}. Nothing was deleted. See Stop in docs/operations/eks-dev.md." >&2
+        echo "Cannot reach the API of ${cluster}. Nothing was deleted. If your IP address changed, run aws-up first; for a broken cluster set SKIP_CLUSTER_CLEANUP=true." >&2
         exit 1
       }
     fi

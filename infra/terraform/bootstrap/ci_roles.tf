@@ -141,7 +141,7 @@ resource "aws_iam_role" "terraform_apply" {
 }
 
 resource "aws_iam_role_policy_attachment" "terraform_apply_admin" {
-  #checkov:skip=CKV_AWS_274:Foundation manages org-wide services in the management account; guarded by the environment reviewer (see comment above).
+  #checkov:skip=CKV_AWS_274:Foundation manages org-wide services in the management account; guarded by the environment reviewer.
 
   role       = aws_iam_role.terraform_apply.name
   policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"

@@ -19,7 +19,7 @@ from aws_lambda_powertools.utilities.idempotency import (
 from botocore.config import Config
 
 # Longer than one wait in both dead-letter queues, 14 days each. A redrive starts the 14 days
-# again, so an event redriven after this time sends a second e-mail (ADR 0040).
+# again, so an event redriven after this time sends a second e-mail.
 REMEMBER_SECONDS = 30 * 24 * 60 * 60
 
 logger = Logger(service="notifier")

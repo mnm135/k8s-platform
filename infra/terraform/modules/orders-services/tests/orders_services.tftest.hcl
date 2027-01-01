@@ -93,7 +93,7 @@ run "moves_failed_messages_to_the_dead_letter_queue" {
       deadLetterTargetArn = aws_sqs_queue.dead_letter.arn
       maxReceiveCount     = 10
     }
-    error_message = "The backoff of the worker assumes 10 deliveries (ADR 0033)."
+    error_message = "The backoff of the worker assumes 10 deliveries."
   }
 
   assert {
@@ -147,7 +147,7 @@ run "gives_each_pod_only_its_own_calls" {
       Action   = ["events:PutEvents"]
       Resource = [aws_cloudwatch_event_bus.orders.arn]
     }]
-    error_message = "The worker may publish to this bus only: a wider right hides a missing bus, and its events are lost (ADR 0039)."
+    error_message = "The worker may publish to this bus only: a wider right hides a missing bus, and its events are lost."
   }
 
   assert {
@@ -298,7 +298,7 @@ run "alarms_watch_the_queues_and_the_database" {
       database-cpu      = ["Average", "GreaterThanOrEqualToThreshold", 80, 60, 15]
       database-storage  = ["Minimum", "LessThanThreshold", 4 * pow(1024, 3), 60, 5]
     }
-    error_message = "The alarms must match ADR 0038. Order of the values: statistic, comparison, threshold, period in seconds, number of periods."
+    error_message = "The alarms changed. Order of the values: statistic, comparison, threshold, period in seconds, number of periods."
   }
 }
 

@@ -68,7 +68,7 @@ func TestFailedMigrationIsRolledBackAndBlocksTheNext(t *testing.T) {
 	if err := migrateUp(t.Context(), url, migrations(files)); !errors.As(err, &dirtyErr) {
 		t.Fatalf("migrating a dirty database: %v, want ErrDirty", err)
 	}
-	// The recovery from docs/operations/orders-migrations.md.
+	// The manual recovery: fix the migration, then set the last good version.
 	exec(t, db, `UPDATE schema_migrations SET version = 1, dirty = false`)
 	if err := migrateUp(t.Context(), url, migrations(files)); err != nil {
 		t.Fatal(err)

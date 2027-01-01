@@ -134,7 +134,7 @@ run "gives_the_function_what_the_code_expects" {
 run "retries_only_failed_messages_and_never_during_a_run" {
   assert {
     condition     = aws_lambda_event_source_mapping.queue.function_response_types == toset(["ReportBatchItemFailures"])
-    error_message = "Without it a partly failed batch counts as done (ADR 0040)."
+    error_message = "Without it a partly failed batch counts as done."
   }
 
   assert {
@@ -208,7 +208,7 @@ run "alarms_match_what_they_watch" {
       queue-age          = ["Maximum", "GreaterThanOrEqualToThreshold", 900, 60, 3]
       failed-invocations = ["Sum", "GreaterThanOrEqualToThreshold", 1, 60, 1]
     }
-    error_message = "The alarms must match ADR 0042. Order of the values: statistic, comparison, threshold, period in seconds, number of periods."
+    error_message = "The alarms changed. Order of the values: statistic, comparison, threshold, period in seconds, number of periods."
   }
 
   assert {

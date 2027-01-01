@@ -12,7 +12,7 @@ locals {
 }
 
 resource "aws_route53_zone" "root" {
-  #checkov:skip=CKV2_AWS_38:DNSSEC needs a KMS key in us-east-1 and a DS record at the registry; left for later (ADR 0022).
+  #checkov:skip=CKV2_AWS_38:DNSSEC needs a KMS key in us-east-1 and a DS record at the registry; not worth it for a demo domain.
   #checkov:skip=CKV2_AWS_39:Query logging goes to CloudWatch Logs in us-east-1 and is billed per GB; nothing uses it yet.
   name    = local.domain_name
   comment = "HostedZone created by Route53 Registrar"

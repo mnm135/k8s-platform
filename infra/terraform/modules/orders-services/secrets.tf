@@ -13,7 +13,7 @@ ephemeral "aws_secretsmanager_random_password" "database" {
 }
 
 resource "aws_secretsmanager_secret" "database" {
-  #checkov:skip=CKV2_AWS_57:Rotated by hand with password_versions (ADR 0034).
+  #checkov:skip=CKV2_AWS_57:Rotated by hand with password_versions; automatic rotation would need a Lambda function in the VPC.
   for_each = local.database_users
 
   name        = "${var.name}/orders/${each.key}"

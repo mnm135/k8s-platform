@@ -7,7 +7,7 @@ locals {
 }
 
 resource "aws_s3_bucket" "trail" {
-  #checkov:skip=CKV_AWS_145:SSE-S3 instead of KMS by choice (ADR 0022): the logs stay private through the bucket policy, a key would cost about 1 USD a month.
+  #checkov:skip=CKV_AWS_145:SSE-S3 instead of KMS by choice: the logs stay private through the bucket policy, a key would cost about 1 USD a month.
   #checkov:skip=CKV_AWS_144:Cross-region replication of demo audit logs is not worth the cost.
   #checkov:skip=CKV_AWS_18:Access logs would need a second bucket; the trail itself records who changes this bucket.
   #checkov:skip=CKV2_AWS_62:No consumer for event notifications on log writes.
@@ -173,9 +173,9 @@ resource "aws_s3_bucket_policy" "trail" {
 }
 
 resource "aws_cloudtrail" "organisation" {
-  #checkov:skip=CKV_AWS_35:SSE-S3 instead of KMS by choice (ADR 0022).
+  #checkov:skip=CKV_AWS_35:SSE-S3 instead of KMS by choice, as on the bucket: a key would cost about 1 USD a month.
   #checkov:skip=CKV_AWS_252:No SNS topic: nobody consumes a notification per log file.
-  #checkov:skip=CKV2_AWS_10:No CloudWatch Logs delivery: it is billed per GB and nothing alerts on it yet (phase 2).
+  #checkov:skip=CKV2_AWS_10:No CloudWatch Logs delivery: it is billed per GB and nothing alerts on it.
 
   name           = local.trail_name
   s3_bucket_name = aws_s3_bucket.trail.id

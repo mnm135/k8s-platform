@@ -1,7 +1,7 @@
 locals {
   alarms = {
     dead-letter-queue = {
-      description = "The e-mail of a finished order was not sent and its event waits in the dead-letter queue. Find the cause in the log of the function or in the attributes of the message, then redrive with the main queue as the explicit destination (runbook notifier-redrive.md)."
+      description = "The e-mail of a finished order was not sent and its event waits in the dead-letter queue. Find the cause in the log of the function or in the attributes of the message, then redrive with the main queue as the explicit destination."
       namespace   = "AWS/SQS"
       metric      = "ApproximateNumberOfMessagesVisible"
       dimensions  = { QueueName = aws_sqs_queue.dead_letter.name }

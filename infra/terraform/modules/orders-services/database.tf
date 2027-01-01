@@ -62,11 +62,11 @@ resource "terraform_data" "final_snapshot" {
 }
 
 resource "aws_db_instance" "this" {
-  #checkov:skip=CKV_AWS_118:Enhanced monitoring is left for the observability stage.
-  #checkov:skip=CKV_AWS_353:Same as above, with Performance Insights.
+  #checkov:skip=CKV_AWS_118:The standard metrics are enough for the alarms; Enhanced Monitoring writes to CloudWatch Logs, billed per GB.
+  #checkov:skip=CKV_AWS_353:Performance Insights is not needed for a demo database.
   #checkov:skip=CKV_AWS_157:Set per environment (multi_az).
   #checkov:skip=CKV_AWS_293:Set per environment (deletion_protection).
-  #checkov:skip=CKV_AWS_161:Left for the security stage (ADR 0034).
+  #checkov:skip=CKV_AWS_161:The app logs in with passwords from Secrets Manager; IAM tokens would need AWS code in the app.
   #checkov:skip=CKV_AWS_226:The version is pinned and changed in Git, like every other version.
   identifier = local.name
 

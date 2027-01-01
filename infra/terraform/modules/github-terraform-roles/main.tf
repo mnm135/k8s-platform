@@ -114,7 +114,7 @@ resource "aws_iam_role" "apply" {
 }
 
 resource "aws_iam_role_policy_attachment" "apply_admin" {
-  #checkov:skip=CKV_AWS_274:The account's stacks create IAM roles, EKS, VPC and more; narrowing comes later (IAM Access Analyzer). Only jobs of the account's GitHub environment can assume the role.
+  #checkov:skip=CKV_AWS_274:The account's stacks create IAM roles, EKS, VPC and more, so a narrow policy would change with every stack. Only jobs of the account's GitHub environment can assume the role.
 
   role       = aws_iam_role.apply.name
   policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"

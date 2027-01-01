@@ -3,7 +3,7 @@ resource "aws_cloudwatch_event_bus" "orders" {
   description = "Events of the orders app."
 }
 
-# Last on create and first on destroy: a bus without a route accepts events and drops them (ADR 0042).
+# Last on create and first on destroy: a bus without a route accepts events and drops them.
 resource "aws_iam_role_policy" "publish_events" {
   name = "publish-events"
   role = aws_iam_role.pod["worker"].id

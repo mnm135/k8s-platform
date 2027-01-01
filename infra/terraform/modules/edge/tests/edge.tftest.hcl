@@ -207,7 +207,7 @@ run "reports_errors_of_the_app_and_of_the_load_balancer" {
       a.namespace == "AWS/ApplicationELB" && a.dimensions == tomap({ LoadBalancer = "app/test/1" }) &&
       [a.statistic, a.comparison_operator, a.threshold, a.period, a.evaluation_periods] == ["Sum", "GreaterThanOrEqualToThreshold", 5, 300, 1]
     ])
-    error_message = "The alarms must fire at 5 errors of this load balancer in 5 minutes (ADR 0038)."
+    error_message = "The alarms must fire at 5 errors of this load balancer in 5 minutes."
   }
 
   assert {
