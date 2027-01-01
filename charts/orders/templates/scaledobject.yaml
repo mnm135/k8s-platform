@@ -1,4 +1,4 @@
-{{- with .Values.worker.autoscaling }}
+{{- $scaling := .Values.worker.autoscaling }}
 {{- /*
 KEDA polls the queue for the number of orders waiting for the worker (on SQS also those being
 processed) and drives an HPA it creates: replicas = ceil(waiting / lagThreshold), up to
@@ -7,43 +7,42 @@ maxReplicas. Scaling from and to zero is done by KEDA itself.
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
 metadata:
-  name: {{ $.Release.Name }}-worker
+  name: {{ .Release.Name }}-worker
   labels:
-    {{- include "orders.labels" $ | nindent 4 }}
+    {{- include "orders.labels" . | nindent 4 }}
 spec:
   scaleTargetRef:
-    name: {{ $.Release.Name }}-worker
+    name: {{ .Release.Name }}-worker
   minReplicaCount: 0
-  maxReplicaCount: {{ .maxReplicas }}
+  maxReplicaCount: {{ $scaling.maxReplicas }}
   pollingInterval: 10
   cooldownPeriod: 120
   triggers:
-    {{- if eq $.Values.queue.driver "nats" }}
+    {{- if eq .Values.queue.driver "nats" }}
     - type: nats-jetstream
       metadata:
         natsServerMonitoringEndpoint: "nats.nats.svc:8222"
-        account: {{ $.Release.Namespace | quote }}
-        stream: {{ $.Release.Namespace }}
+        account: {{ .Release.Namespace | quote }}
+        stream: {{ .Release.Namespace }}
         consumer: worker
-        lagThreshold: {{ .lagThreshold | quote }}
+        lagThreshold: {{ $scaling.lagThreshold | quote }}
     {{- else }}
     - type: aws-sqs-queue
       metadata:
-        queueURL: {{ $.Values.queue.sqsName }}
-        awsRegion: {{ $.Values.awsRegion }}
-        queueLength: {{ .lagThreshold | quote }}
+        queueURL: {{ .Values.queue.sqsName }}
+        awsRegion: {{ .Values.awsRegion }}
+        queueLength: {{ $scaling.lagThreshold | quote }}
       authenticationRef:
-        name: {{ $.Release.Name }}-worker
+        name: {{ .Release.Name }}-worker
 ---
 # The IAM role of the KEDA operator.
 apiVersion: keda.sh/v1alpha1
 kind: TriggerAuthentication
 metadata:
-  name: {{ $.Release.Name }}-worker
+  name: {{ .Release.Name }}-worker
   labels:
-    {{- include "orders.labels" $ | nindent 4 }}
+    {{- include "orders.labels" . | nindent 4 }}
 spec:
   podIdentity:
     provider: aws
     {{- end }}
-{{- end }}

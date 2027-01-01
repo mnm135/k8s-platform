@@ -1,7 +1,6 @@
 {{- /* The same image runs as two Deployments that differ only in MODE and settings. */}}
 {{- include "orders.validate" . }}
 {{- range $component := list "api" "worker" }}
-{{- $cfg := index $.Values $component }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -94,7 +93,7 @@ spec:
               sleep: { seconds: 5 }
           {{- end }}
           resources:
-            {{- toYaml $cfg.resources | nindent 12 }}
+            {{- toYaml $.Values.resources | nindent 12 }}
           securityContext:
             {{- include "orders.securityContext" $ | nindent 12 }}
       volumes:

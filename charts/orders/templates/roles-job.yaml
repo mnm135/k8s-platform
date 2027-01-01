@@ -40,25 +40,19 @@ spec:
           volumeMounts:
             - { name: database, mountPath: /etc/orders/database, readOnly: true }
           resources:
-            {{- toYaml .Values.migrations.resources | nindent 12 }}
+            {{- toYaml .Values.resources | nindent 12 }}
           securityContext:
             {{- include "orders.securityContext" . | nindent 12 }}
       volumes:
         - name: database
           projected:
             sources:
+              {{- range $user := list "master" "migrator" "app" }}
               - secret:
-                  name: {{ $db }}-master
+                  name: {{ $db }}-{{ $user }}
                   items:
-                    - { key: uri, path: master }
-              - secret:
-                  name: {{ $db }}-migrator
-                  items:
-                    - { key: uri, path: migrator }
-              - secret:
-                  name: {{ $db }}-app
-                  items:
-                    - { key: uri, path: app }
+                    - { key: uri, path: {{ $user }} }
+              {{- end }}
               - configMap:
                   name: {{ $db }}-ca
 {{- end }}

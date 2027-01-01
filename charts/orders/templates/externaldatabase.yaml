@@ -4,6 +4,9 @@ Without "auth" the SecretStore uses the IAM role of the External Secrets control
 {{- $db := .Values.externalDatabase }}
 {{- if $db.enabled }}
 {{- $name := include "orders.dbName" . }}
+{{- $host := required "externalDatabase.host is required" $db.host }}
+{{- /* Rendered by External Secrets, not by Helm. */}}
+{{- $credentials := `{{ .username | urlquery }}:{{ .password | urlquery | replace "+" "%20" }}` }}
 {{- $region := required "awsRegion is required" .Values.awsRegion }}
 {{- $ca := printf "files/rds-ca-%s.pem" $region }}
 apiVersion: v1
@@ -50,8 +53,7 @@ spec:
     name: {{ $name }}-{{ $user }}
     template:
       data:
-        uri: 'postgres://{{ `{{ .username | urlquery }}:{{ .password | urlquery | replace "+" "%20" }}` }}@
-          {{- required "externalDatabase.host is required" $db.host }}:5432/orders?sslmode=verify-full&sslrootcert=/etc/orders/database/ca.pem'
+        uri: 'postgres://{{ $credentials }}@{{ $host }}:5432/orders?sslmode=verify-full&sslrootcert=/etc/orders/database/ca.pem'
   dataFrom:
     - extract:
         key: {{ required (printf "externalDatabase.secrets.%s is required" $user) (index $db.secrets $user) | quote }}

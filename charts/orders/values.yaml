@@ -9,23 +9,21 @@ queue:
 eventBus: ""
 awsRegion: ""
 
+# Every container of the Orders image: API, worker and Jobs.
+resources:
+  requests: { cpu: 20m, memory: 32Mi }
+  limits: { memory: 128Mi }
+
 api:
   autoscaling:
     minReplicas: 2
     maxReplicas: 6
-  resources: &orders-resources
-    requests: { cpu: 20m, memory: 32Mi }
-    limits: { memory: 128Mi }
 
 worker:
   autoscaling:
     maxReplicas: 10
     # Waiting orders per worker, with either queue.
     lagThreshold: 5
-  resources: *orders-resources
-
-migrations:
-  resources: *orders-resources
 
 monitoring:
   enabled: true

@@ -33,7 +33,7 @@ spec:
           volumeMounts:
             - { name: database, mountPath: /etc/orders/database, readOnly: true }
           resources:
-            {{- toYaml .Values.migrations.resources | nindent 12 }}
+            {{- toYaml .Values.resources | nindent 12 }}
           securityContext:
             {{- include "orders.securityContext" . | nindent 12 }}
       volumes:
