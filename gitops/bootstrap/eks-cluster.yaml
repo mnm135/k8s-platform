@@ -1,0 +1,23 @@
+# What Argo CD needs to know about the account and is not in Git. infra/terraform/envs/env.sh fills in
+# the empty values and applies it before Argo CD is installed. Visible in the Argo CD UI: no passwords.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argocd
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: in-cluster
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: cluster
+    env: ""
+  annotations:
+    ecr_registry: ""
+    orders_database_host: ""
+    orders_database_master_secret_name: ""
+stringData:
+  name: in-cluster
+  server: https://kubernetes.default.svc
+  config: '{"tlsClientConfig":{"insecure":false}}'

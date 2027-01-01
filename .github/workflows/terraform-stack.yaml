@@ -96,9 +96,9 @@ jobs:
         id: plan
         run: |
           code=0
-          terraform plan -no-color -lock-timeout=5m -detailed-exitcode -out="$PLAN_FILE" >plan.raw 2>&1 || code=$?
-          # plan.raw stays on the runner and leaves it only encrypted (see below).
-          "$SCRIPTS/sanitize.sh" <plan.raw >plan.public.txt
+          terraform plan -no-color -lock-timeout=5m -detailed-exitcode -out="$PLAN_FILE" >plan.txt 2>&1 || code=$?
+          # plan.txt stays on the runner and leaves it only encrypted (see below).
+          "$SCRIPTS/sanitize.sh" <plan.txt >plan.public.txt
           cat plan.public.txt
           echo "exitcode=${code}" >>"$GITHUB_OUTPUT"
       - name: Plan report in the job summary
@@ -131,42 +131,25 @@ jobs:
           else
             gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" -F body=@comment.md >/dev/null
           fi
-      - name: Encrypt the full plan output
-        if: ${{ !cancelled() && steps.plan.outputs.exitcode != '' }}
-        env:
-          TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
-        run: |
-          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
-            --symmetric --cipher-algo AES256 --output plan.txt.gpg plan.raw <<<"$TF_PLAN_PASSPHRASE"
-          rm plan.raw
       - name: Upload the full plan output
         if: ${{ !cancelled() && steps.plan.outputs.exitcode != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/upload-encrypted-artifact
         with:
+          file: infra/terraform/${{ inputs.stack }}/plan.txt
           name: plan-text-${{ env.ARTIFACT }}
-          path: infra/terraform/${{ inputs.stack }}/plan.txt.gpg
-          if-no-files-found: error
           retention-days: 1
-          overwrite: true
+          passphrase: ${{ secrets.TF_PLAN_PASSPHRASE }}
       - name: Fail if the plan failed
         if: steps.plan.outputs.exitcode != '0' && steps.plan.outputs.exitcode != '2'
         run: exit 1
-      - name: Encrypt the plan
-        if: inputs.apply_environment && github.event_name != 'pull_request' && steps.plan.outputs.exitcode == '2'
-        env:
-          TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
-        run: |
-          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
-            --symmetric --cipher-algo AES256 --output "${PLAN_FILE}.gpg" "$PLAN_FILE" <<<"$TF_PLAN_PASSPHRASE"
       - name: Upload the plan
         if: inputs.apply_environment && github.event_name != 'pull_request' && steps.plan.outputs.exitcode == '2'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/upload-encrypted-artifact
         with:
+          file: infra/terraform/${{ inputs.stack }}/${{ env.PLAN_FILE }}
           name: plan-${{ env.ARTIFACT }}
-          path: infra/terraform/${{ inputs.stack }}/${{ env.PLAN_FILE }}.gpg
-          if-no-files-found: error
           retention-days: 1
-          overwrite: true
+          passphrase: ${{ secrets.TF_PLAN_PASSPHRASE }}
 
   apply:
     name: apply
@@ -221,27 +204,18 @@ jobs:
       - name: terraform apply
         id: apply
         run: |
-          # apply.raw stays on the runner and leaves it only encrypted (see below).
+          # apply.log stays on the runner and leaves it only encrypted (see below).
           code=0
-          terraform apply -no-color -lock-timeout=5m "$PLAN_FILE" >apply.raw 2>&1 || code=$?
+          terraform apply -no-color -lock-timeout=5m "$PLAN_FILE" >apply.log 2>&1 || code=$?
           if [ "$code" -ne 0 ]; then
             echo "::error::terraform apply failed (exit code ${code}); the full log is the encrypted artifact apply-log-${ARTIFACT}."
           fi
           exit "$code"
-      - name: Encrypt the full apply log
-        if: ${{ always() && steps.apply.outcome != 'skipped' }}
-        env:
-          TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
-        run: |
-          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
-            --symmetric --cipher-algo AES256 --output apply.log.gpg apply.raw <<<"$TF_PLAN_PASSPHRASE"
-          rm apply.raw
       - name: Upload the full apply log
         if: ${{ always() && steps.apply.outcome != 'skipped' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: ./.github/actions/upload-encrypted-artifact
         with:
+          file: infra/terraform/${{ inputs.stack }}/apply.log
           name: apply-log-${{ env.ARTIFACT }}
-          path: infra/terraform/${{ inputs.stack }}/apply.log.gpg
-          if-no-files-found: error
           retention-days: 7
-          overwrite: true
+          passphrase: ${{ secrets.TF_PLAN_PASSPHRASE }}

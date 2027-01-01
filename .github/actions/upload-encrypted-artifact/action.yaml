@@ -1,0 +1,43 @@
+name: upload encrypted artifact
+description: >-
+  Encrypts a file, deletes the original and uploads <file>.gpg. Artifacts of a public
+  repository can be downloaded by anyone.
+
+inputs:
+  file:
+    description: Path of the file from the root of the repository.
+    required: true
+  name:
+    description: Name of the artifact; an existing one of the same run is replaced.
+    required: true
+  retention-days:
+    description: Days to keep the artifact.
+    required: true
+  passphrase:
+    description: Passphrase for gpg (AES-256).
+    required: true
+
+runs:
+  using: composite
+  # always(): a job cancelled during these steps must still leave the log of an apply.
+  steps:
+    - name: Encrypt
+      id: encrypt
+      if: always()
+      shell: bash
+      env:
+        FILE: ${{ inputs.file }}
+        PASSPHRASE: ${{ inputs.passphrase }}
+      run: |
+        gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+          --symmetric --cipher-algo AES256 --output "${FILE}.gpg" "$FILE" <<<"$PASSPHRASE"
+        rm "$FILE"
+    - name: Upload
+      if: always() && steps.encrypt.outcome == 'success'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.file }}.gpg
+        if-no-files-found: error
+        retention-days: ${{ inputs.retention-days }}
+        overwrite: true

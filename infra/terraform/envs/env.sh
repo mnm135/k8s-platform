@@ -70,34 +70,19 @@ set_stack_inputs() {
   export TF_VAR_notification_email="$email"
 }
 
-# What Argo CD needs to know about the account and is not in Git. Visible in its UI: no passwords.
 register_cluster() {
-  local host master
+  local registry host master
+  registry="${account_id}.dkr.ecr.${AWS_REGION}.amazonaws.com"
   host=$(terraform -chdir="${env}/services" output -raw database_host)
   master=$(terraform -chdir="${env}/services" output -raw database_master_secret_name)
-  k apply --server-side --field-manager=k8s-platform-env -f - <<EOF
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: argocd
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: in-cluster
-  namespace: argocd
-  labels:
-    argocd.argoproj.io/secret-type: cluster
-    env: "${env}"
-  annotations:
-    ecr_registry: "${account_id}.dkr.ecr.${AWS_REGION}.amazonaws.com"
-    orders_database_host: "${host}"
-    orders_database_master_secret_name: "${master}"
-stringData:
-  name: in-cluster
-  server: https://kubernetes.default.svc
-  config: '{"tlsClientConfig":{"insecure":false}}'
-EOF
+  CLUSTER_ENV="$env" REGISTRY="$registry" HOST="$host" MASTER="$master" yq '
+    with(select(.kind == "Secret").metadata;
+      .labels.env = strenv(CLUSTER_ENV) |
+      .annotations.ecr_registry = strenv(REGISTRY) |
+      .annotations.orders_database_host = strenv(HOST) |
+      .annotations.orders_database_master_secret_name = strenv(MASTER))
+    ' ../../../gitops/bootstrap/eks-cluster.yaml |
+    k apply --server-side --field-manager=k8s-platform-env -f -
 }
 
 upload_frontend() {
@@ -110,6 +95,23 @@ upload_frontend() {
   git cat-file -e "$page"
   git show "$page" | aws s3 cp - "s3://${bucket}/index.html" \
     --content-type "text/html; charset=utf-8" --cache-control no-cache
+}
+
+# Before anything is deleted: is there a cluster to clean up, and does it answer? Sets clean_cluster.
+prepare_cluster_cleanup() {
+  local found
+  clean_cluster=false
+  if [ "${SKIP_CLUSTER_CLEANUP:-false}" = true ]; then return; fi
+
+  found=$(aws eks list-clusters --query "clusters[?@=='${cluster}']" --output text)
+  if [ -z "$found" ]; then return; fi
+
+  write_kubeconfig
+  k --request-timeout=15s get namespaces >/dev/null || {
+    echo "Cannot reach the API of ${cluster}. Nothing was deleted. If your IP address changed, run aws-up first; for a broken cluster set SKIP_CLUSTER_CLEANUP=true." >&2
+    exit 1
+  }
+  clean_cluster=true
 }
 
 # Terraform does not know the load balancer and the nodes that controllers in the cluster created.
@@ -145,6 +147,15 @@ stop_on_karpenter_instances() {
   }
 }
 
+# Late control plane logs recreate the log group, and the next aws-up would fail on it.
+delete_remaining_log_group() {
+  local log_group found
+  log_group="/aws/eks/${cluster}/cluster"
+  found=$(aws logs describe-log-groups --log-group-name-prefix "$log_group" \
+    --query "logGroups[?logGroupName=='${log_group}'].logGroupName" --output text)
+  [ -z "$found" ] || aws logs delete-log-group --log-group-name "$log_group"
+}
+
 case "$command" in
   plan)
     set_stack_inputs
@@ -172,31 +183,17 @@ case "$command" in
     # The value does not matter for a destroy, and a missing identity must not block it.
     export TF_VAR_notification_email="unused@example.com"
 
-    found=""
-    if [ "${SKIP_CLUSTER_CLEANUP:-false}" != true ]; then
-      found=$(aws eks list-clusters --query "clusters[?@=='${cluster}']" --output text)
-    fi
-    if [ -n "$found" ]; then
-      write_kubeconfig
-      k --request-timeout=15s get namespaces >/dev/null || {
-        echo "Cannot reach the API of ${cluster}. Nothing was deleted. If your IP address changed, run aws-up first; for a broken cluster set SKIP_CLUSTER_CLEANUP=true." >&2
-        exit 1
-      }
-    fi
+    prepare_cluster_cleanup
 
     # No refresh for edge and services: they look up the ALB and the security group of the nodes, which may be gone already.
     run_stack edge destroy -refresh=false
-    [ -z "$found" ] || release_cluster_resources
+    if [ "$clean_cluster" = true ]; then release_cluster_resources; fi
     stop_on_karpenter_instances
     run_stack services destroy -refresh=false
     run_stack eks destroy
     run_stack network destroy
 
-    # Late control plane logs recreate the log group, and the next aws-up would fail on it.
-    log_group="/aws/eks/${cluster}/cluster"
-    found=$(aws logs describe-log-groups --log-group-name-prefix "$log_group" \
-      --query "logGroups[?logGroupName=='${log_group}'].logGroupName" --output text)
-    [ -z "$found" ] || aws logs delete-log-group --log-group-name "$log_group"
+    delete_remaining_log_group
     ./leftovers.sh
     ;;
   leftovers)

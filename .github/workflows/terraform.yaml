@@ -8,6 +8,7 @@ on:
       - .github/workflows/terraform.yaml
       - .github/workflows/terraform-stack.yaml
       - .github/scripts/terraform/**
+      - .github/actions/upload-encrypted-artifact/**
   push:
     branches: [main]
     paths: *terraform_paths
