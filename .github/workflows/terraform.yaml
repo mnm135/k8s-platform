@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths: &terraform_paths
       - infra/terraform/**
+      - '!infra/terraform/envs/dev/services/notifier.tag'
       - .github/workflows/terraform.yaml
       - .github/workflows/terraform-stack.yaml
       - .github/scripts/terraform/**
