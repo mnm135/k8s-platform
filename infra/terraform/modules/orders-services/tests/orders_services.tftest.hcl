@@ -149,23 +149,47 @@ run "gives_each_pod_only_its_own_calls" {
     }]
     error_message = "The worker may publish to this bus only: a wider right hides a missing bus, and its events are lost."
   }
+}
+
+run "gives_external_secrets_only_the_database_secrets" {
+  assert {
+    condition = sort([for s in jsondecode(aws_iam_role_policy.pod["external-secrets"].policy).Statement : s.Sid]) == tolist([
+      "DecryptThroughSecretsManager",
+      "ReadDatabaseSecrets",
+    ])
+    error_message = "External Secrets may have these two statements only."
+  }
 
   assert {
-    condition = toset(jsondecode(aws_iam_role_policy.pod["external-secrets"].policy).Statement[0].Resource) == toset([
-      aws_db_instance.this.master_user_secret[0].secret_arn,
-      aws_secretsmanager_secret.database["migrator"].arn,
-      aws_secretsmanager_secret.database["app"].arn,
+    condition = alltrue([
+      for s in jsondecode(aws_iam_role_policy.pod["external-secrets"].policy).Statement :
+      s.Effect == "Allow" && toset(s.Action) == toset(["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"])
+      if s.Sid == "ReadDatabaseSecrets"
+    ])
+    error_message = "External Secrets may only read secrets."
+  }
+
+  assert {
+    condition = alltrue([
+      for s in jsondecode(aws_iam_role_policy.pod["external-secrets"].policy).Statement :
+      toset(s.Resource) == toset([
+        aws_db_instance.this.master_user_secret[0].secret_arn,
+        aws_secretsmanager_secret.database["migrator"].arn,
+        aws_secretsmanager_secret.database["app"].arn,
+      ])
+      if s.Sid == "ReadDatabaseSecrets"
     ])
     error_message = "External Secrets may read these three secrets only."
   }
 
   assert {
-    condition = jsondecode(aws_iam_role_policy.pod["external-secrets"].policy).Statement[1] == {
+    condition = [for s in jsondecode(aws_iam_role_policy.pod["external-secrets"].policy).Statement : s if s.Sid == "DecryptThroughSecretsManager"] == [{
+      Sid       = "DecryptThroughSecretsManager"
       Effect    = "Allow"
       Action    = ["kms:Decrypt"]
       Resource  = [aws_kms_key.this[0].arn]
       Condition = { StringEquals = { "kms:ViaService" = "secretsmanager.eu-north-1.amazonaws.com" } }
-    }
+    }]
     error_message = "External Secrets may use the key only through Secrets Manager."
   }
 }

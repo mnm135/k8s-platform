@@ -34,11 +34,13 @@ locals {
       service_account = "external-secrets"
       statements = [
         {
+          Sid      = "ReadDatabaseSecrets"
           Effect   = "Allow"
           Action   = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"]
           Resource = concat([local.master_secret_arn], values(aws_secretsmanager_secret.database)[*].arn)
         },
         {
+          Sid       = "DecryptThroughSecretsManager"
           Effect    = "Allow"
           Action    = ["kms:Decrypt"]
           Resource  = [local.kms_key_arn]
