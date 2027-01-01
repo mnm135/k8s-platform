@@ -1,6 +1,8 @@
 locals {
   management_role = "arn:aws:iam::${var.management_account_id}:role"
-  adopt_role      = coalesce(var.adopt_existing_access_role, var.env == "dev")
+
+  # CreateAccount made this role in workloads-dev; workloads-prod was adopted without it.
+  adopt_role = var.env == "dev"
 }
 
 import {

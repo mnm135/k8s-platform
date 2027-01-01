@@ -78,11 +78,6 @@ resource "aws_ecr_repository_policy" "lambda_pull" {
   policy     = data.aws_iam_policy_document.lambda_pull.json
 }
 
-moved {
-  from = aws_ecr_repository_policy.lambda_pull["notifier"]
-  to   = aws_ecr_repository_policy.lambda_pull
-}
-
 resource "aws_ecr_registry_scanning_configuration" "this" {
   scan_type = "BASIC"
 

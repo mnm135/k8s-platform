@@ -22,13 +22,3 @@ variable "management_account_id" {
     error_message = "management_account_id must be a 12-digit AWS account ID."
   }
 }
-
-variable "adopt_existing_access_role" {
-  description = <<-EOT
-    Import an existing OrganizationAccountAccessRole instead of creating one.
-    Accounts created by CreateAccount (workloads-dev) have it; the account
-    adopted from the project sign-up (workloads-prod) does not. null picks by env.
-  EOT
-  type        = bool
-  default     = null
-}
