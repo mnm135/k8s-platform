@@ -41,7 +41,7 @@ jobs:
 
   go:
     name: go (lint, test)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     defaults:
       run:
@@ -68,7 +68,7 @@ jobs:
 
   platform-checks:
     name: platform checks (lint, test)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -124,7 +124,7 @@ jobs:
 
   secrets:
     name: secrets (gitleaks)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -142,7 +142,7 @@ jobs:
 
   image:
     name: image (build)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -161,7 +161,7 @@ jobs:
 
   notifier:
     name: notifier (lint, test, image)
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -193,7 +193,7 @@ jobs:
     name: publish orders chart (GHCR)
     needs: [go, platform-checks, secrets, image]
     if: *publish_on_main
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -231,7 +231,7 @@ jobs:
   bump-orders-dev:
     name: bump orders dev (pull request)
     needs: [publish-orders-image, publish-orders-chart]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     environment: release # holds the release bot key, main only
     timeout-minutes: 10
     steps:
@@ -287,7 +287,7 @@ jobs:
   bump-notifier-dev:
     name: bump notifier dev (pull request)
     needs: publish-notifier-image
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     environment: release # holds the release bot key, main only
     timeout-minutes: 10
     steps:
